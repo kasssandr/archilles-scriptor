@@ -1080,17 +1080,24 @@ def reconstruct_body(
         that opened the page, and every consumer had to know that the marker
         after a heading addresses the heading too.
 
-        The block carries no notes: notes parked for the next paragraph
-        (a note-only page before this one) keep waiting for text, as they
-        did when the marker opened that paragraph.
+        Notes still parked here come from a page before this one that had no
+        text of its own (a page of nothing but notes). The block takes them:
+        their synthetic anchors belong immediately before this marker (spec
+        §4.3, rule 2), which is where they stood when the marker opened the
+        next paragraph. Waiting for that paragraph instead put them behind
+        the marker, on the wrong page, after the anchors of the new one.
         """
-        nonlocal pending_page_marker
+        nonlocal pending_page_marker, cur_fn
         if pending_page_marker is None:
             return
+        # Only notes of earlier pages: this page's markers are registered
+        # before its first word is set, and they stay with its text.
+        parked = {k: v for k, v in cur_fn.items() if k[0] < page_pos}
         paragraphs.append(pending_page_marker)
-        para_footnotes.append({})
+        para_footnotes.append(parked)
         para_occurrences.append({})
         para_levels.append(0)
+        cur_fn = {k: v for k, v in cur_fn.items() if k not in parked}
         pending_page_marker = None
 
     def append_word_segment(seg: str):
@@ -1516,8 +1523,9 @@ def format_paragraph_md(
 
     new_para = _COMBINED_MARKER_RE.sub(repl, para)
     # The sentinel carries a leading space; collapse the doubling where the
-    # insertion point already had one, and trim the end-of-paragraph case.
-    new_para = re.sub(r" {2,}", " ", new_para).rstrip()
+    # insertion point already had one, and trim the cases at either end (a
+    # synthetic anchor in front of the marker block opening a page).
+    new_para = re.sub(r" {2,}", " ", new_para).strip()
 
     if level > 0:
         # Six is all Markdown has, and a volume may divide deeper (Bauer prints

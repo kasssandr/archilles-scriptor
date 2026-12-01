@@ -154,7 +154,10 @@ A page boundary is recorded inline, at its reading position, as:
 - A page whose break falls between two blocks — two paragraphs, a paragraph
   and a heading, a heading and the text it opens — carries the marker as a
   **block of its own**: on a line of its own, with an empty line before and
-  after it, in front of the block that opens the page.
+  after it, in front of the block that opens the page. Where the page before
+  had no text of its own, only notes whose markers are lost, their synthetic
+  anchors stand in this block in front of the marker (`[^12] [^13] [p. 240]`),
+  which is the bound §4.3 gives them.
 - Consumers MUST treat the marker as the citation address of all following text
   up to the next marker.
 

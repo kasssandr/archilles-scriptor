@@ -90,17 +90,25 @@ def test_a_page_break_inside_a_paragraph_stays_in_the_running_text():
     ]
 
 
-def test_notes_waiting_for_text_do_not_hang_on_a_marker_block():
-    # A page of nothing but notes parks them for the next paragraph. The
-    # marker block opening the next page is not that paragraph.
-    blocks, fns = _blocks([
+def test_notes_of_a_page_without_text_hang_in_front_of_the_next_marker():
+    # A page of nothing but notes parks them for what follows. Their synthetic
+    # anchors belong immediately before the next page's marker (spec §4.3,
+    # rule 2) -- on their own page, not behind the marker on the next one.
+    from scriptor.reflow.core import render_book
+
+    pages = [
         Page(num=1, label="1", body_lines=[], footnotes={1: "Eine Note ohne Anker."},
              mode="main"),
-        _page("2", ["Der Text der Folgeseite steht hier und endet."]),
-    ])
+        _page("2", ["Der Text der Folgeseite steht hier [1] und endet."],
+              footnotes={1: "Die Note der Folgeseite."}),
+    ]
+    blocks, fns = _blocks(pages)
     assert blocks[0] == ("[p. 2]", 0)
-    assert fns[0] == {}
-    assert list(fns[1].values()) == ["Eine Note ohne Anker."]
+    assert list(fns[0].values()) == ["Eine Note ohne Anker."]
+    assert list(fns[1].values()) == ["Die Note der Folgeseite."]
+    out, _audit = render_book(pages, threshold=10, fmt="md")
+    body = out.split("\n\n[^1]:")[0]
+    assert body.split("\n\n")[:2] == ["[^1] [p. 2]", "Der Text der Folgeseite steht hier [^2] und endet."]
 
 
 def test_a_paragraph_opening_with_a_hash_is_escaped_not_a_heading():
