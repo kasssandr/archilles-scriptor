@@ -7,10 +7,15 @@
 // source page needs more, it runs on, and the footer counts the pages with
 // letters (50a, 50b). The printed labels in the footer are the citation
 // addresses; the driver writes the same labels into the PDF.
+//
+// In a flowing setting (doc.meta.flow) the text runs on without the source's
+// pages: the pages are this setting's own, counted from 1 where the text
+// begins, and the source's page breaks are marked in the running text.
 
 #let doc = json("doc.json")
 #let prof = doc.profile
 #let even = prof.per_page == 2
+#let flow = doc.meta.flow
 #let letters = "abcdefghijklmnopqrstuvwxyz"
 
 // The label of the physical page `p`: the label of the last page marker at
@@ -27,6 +32,18 @@
   if end - start <= 1 and not even { m.value.label } else { m.value.label + letters.at(calc.min(k, 25)) }
 }
 
+// The page number the reader sees for physical page `p`, none in the front
+// matter.
+#let folio-of(p) = {
+  if flow {
+    let s = query(<bodystart>)
+    if s.len() == 0 or p < s.first().location().page() { return none }
+    str(counter(page).at(s.first().location()).first() + p - s.first().location().page())
+  } else { label-of(p) }
+}
+
+#let next-page() = if even and not flow { pagebreak(to: "odd") } else { pagebreak() }
+
 #set document(title: doc.meta.title, author: if doc.meta.author != "" { doc.meta.author } else { () })
 #set page(
   width: prof.width * 1mm,
@@ -34,7 +51,7 @@
   margin: (top: prof.top * 1mm, bottom: prof.bottom * 1mm,
            inside: prof.inside * 1mm, outside: prof.outside * 1mm),
   footer: context {
-    let l = label-of(here().page())
+    let l = folio-of(here().page())
     if l != none { align(center, text(size: prof.folio * 1pt, l)) }
   },
 )
@@ -46,14 +63,28 @@
 #show footnote.entry: set text(size: prof.note * 1pt)
 #show footnote.entry: set par(leading: 0.5em, first-line-indent: 0pt, hanging-indent: 0pt)
 
+// A chapter head larger; below it, heads in the size of the text, in italics
+// and then in small capitals, as a scholarly book sets its subheads.
 #set heading(numbering: none)
 #show heading: it => {
   set par(first-line-indent: 0pt, justify: false)
-  let size = if it.level == 1 { 1.3em } else if it.level == 2 { 1.12em } else { 1em }
-  let style = if it.level >= 3 { "italic" } else { "normal" }
-  block(above: 1.8em, below: 1.1em, sticky: true,
-        text(size: size, style: style, weight: "regular", it.body))
+  set text(hyphenate: false)
+  let body = if it.level == 1 { text(size: 1.3em, it.body) }
+    else if it.level == 2 { emph(it.body) }
+    else { smallcaps(it.body) }
+  let above = if it.level == 1 { 1.8em } else { 1.4em }
+  block(above: above, below: if it.level == 1 { 1.2em } else { 0.9em }, sticky: true,
+        text(weight: "regular", body))
 }
+
+// The contents: this setting's headings, with the page a reader finds them on
+// and a link there.
+#show outline.entry: it => context {
+  let loc = it.element.location()
+  let p = folio-of(loc.page())
+  link(loc, it.indented(none, [#it.body()#box(width: 1fr, repeat(gap: 0.25em)[.])#if p != none { p }]))
+}
+#show outline.entry.where(level: 1): set block(above: 0.9em)
 
 #let runs(rs) = {
   for r in rs {
@@ -64,51 +95,80 @@
       body
     } else if r.t == "note" {
       let n = doc.notes.at(str(r.id), default: none)
-      if n == none { super[#str(r.id)] } else {
-        footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)])
-      }
+      if n == none { super[#str(r.id)] }
+      else if n.end { super(link(label("en-" + str(r.id)), n.printed)) }
+      else { footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)]) }
+    } else if r.t == "page" {
+      // A flowing setting marks where a source page begins.
+      text(size: 0.7em, fill: luma(110), "[" + r.label + "]")
+      h(0.3em, weak: true)
     } else if r.t == "br" {
       linebreak()
     }
   }
 }
 
-// Title page: what the volume is, and where this setting comes from.
+// Title page and its verso: what the volume is, and where this setting
+// comes from.
 #if prof.title_page {
   set par(first-line-indent: 0pt, justify: false)
-  align(center + horizon, {
+  align(center + horizon, text(hyphenate: false, {
     if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(1.2em) }
     text(size: 1.6em, doc.meta.title)
     if doc.meta.source != "" { v(1.2em); text(size: 0.95em, style: "italic", doc.meta.source) }
-  })
-  place(bottom + center, text(size: 0.75em, doc.provenance))
-  if even { pagebreak(to: "odd") } else { pagebreak() }
+  }))
+  pagebreak()
+  set text(size: 0.8em)
+  for p in doc.imprint { par(runs(p)) }
+  place(bottom, par(doc.provenance))
+  pagebreak(to: "odd")
 }
 
-#for b in doc.blocks {
-  if b.t == "page" {
-    if not b.at("first", default: false) {
-      if even { pagebreak(to: "odd") } else { pagebreak() }
+#{
+  let started = false
+  for b in doc.blocks {
+    if b.t == "body" {
+      started = true
+      if prof.title_page or b.front { pagebreak(weak: true, to: "odd") }
+      if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
+    } else if b.t == "page" {
+      if not b.at("first", default: false) { next-page() }
+      context [#metadata((label: b.label, page: here().page())) <pmark>]
+    } else if b.t == "break" {
+      next-page()
+    } else if b.t == "dedication" {
+      v(22%)
+      for p in b.paras { align(center, par(first-line-indent: 0pt, justify: false, runs(p))) }
+    } else if b.t == "toc" {
+      pagebreak(weak: true, to: "odd")
+      heading(level: 1, outlined: false,
+              if b.runs.len() > 0 { runs(b.runs) } else if doc.meta.lang == "de" [Inhalt] else [Contents])
+      outline(title: none, depth: 2)
+    } else if b.t == "heading" {
+      if flow and started and b.depth == 1 { pagebreak(weak: true) }
+      heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true), runs(b.runs))
+    } else if b.t == "para" {
+      if b.at("cont", default: false) {
+        par(first-line-indent: 0pt, runs(b.runs))
+      } else {
+        par(runs(b.runs))
+      }
+    } else if b.t == "endnote" {
+      let n = doc.notes.at(str(b.id))
+      [#block(above: 0.45em, below: 0.45em, text(size: prof.note * 1pt,
+        par(first-line-indent: 0pt, hanging-indent: 1.4em, leading: 0.5em,
+            [#n.printed.#h(0.4em)#runs(n.runs)])))#label("en-" + str(b.id))]
+    } else if b.t == "item" {
+      pad(left: b.level * 1.2em,
+          par(first-line-indent: 0pt, hanging-indent: 1em, justify: false, runs(b.runs)))
+    } else if b.t == "quote" {
+      pad(left: 1.5em, right: 1em, text(size: 0.93em, par(first-line-indent: 0pt, runs(b.runs))))
+    } else if b.t == "table" {
+      set par(first-line-indent: 0pt, justify: false)
+      // One level only: a cell is itself a list of runs, which flatten() would
+      // take apart as well.
+      text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt,
+                              ..b.rows.map(row => row.map(c => runs(c))).join()))
     }
-    context [#metadata((label: b.label, page: here().page())) <pmark>]
-  } else if b.t == "heading" {
-    heading(level: calc.min(b.depth, 6), runs(b.runs))
-  } else if b.t == "para" {
-    if b.at("cont", default: false) {
-      par(first-line-indent: 0pt, runs(b.runs))
-    } else {
-      par(runs(b.runs))
-    }
-  } else if b.t == "item" {
-    pad(left: b.level * 1.2em,
-        par(first-line-indent: 0pt, hanging-indent: 1em, justify: false, runs(b.runs)))
-  } else if b.t == "quote" {
-    pad(left: 1.5em, right: 1em, text(size: 0.93em, par(first-line-indent: 0pt, runs(b.runs))))
-  } else if b.t == "table" {
-    set par(first-line-indent: 0pt, justify: false)
-    // One level only: a cell is itself a list of runs, which flatten() would
-    // take apart as well.
-    text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt,
-                            ..b.rows.map(row => row.map(c => runs(c))).join()))
   }
 }

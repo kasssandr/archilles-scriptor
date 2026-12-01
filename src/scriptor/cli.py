@@ -167,6 +167,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="language for hyphenation (default: what the text speaks)")
     ts.add_argument("--no-title-page", action="store_true",
                     help="leave out the title page with its provenance note")
+    ts.add_argument("--flow", action="store_true",
+                    help="let the text run on without the source's pages: footnotes where "
+                         "cited, the source's page breaks marked in the text, pages counted "
+                         "from 1 (cite by the source)")
 
     ln = sub.add_parser(
         "learn",
@@ -337,7 +341,7 @@ def _dispatch(args, parser) -> int:
     elif args.cmd == "typeset":
         from scriptor import typeset
         return typeset.main(args.src, args.out, args.profile, args.size,
-                            not args.no_title_page, args.lang)
+                            not args.no_title_page, args.lang, flow=args.flow)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)

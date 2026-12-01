@@ -184,13 +184,22 @@ def _authors(text: str, metadata: dict[str, str]) -> list[str]:
     return [re.sub(r"[\[\]\"']", "", v).strip() for v in values if v.strip()]
 
 
-def _printed_numbers(master: Path) -> dict[int, str]:
+def _notes_sidecar(master: Path) -> dict[int, dict]:
+    """The notes sidecar (spec §6.6) by id: printed number, and for an
+    endnote the page its text is printed on and the head it is set under."""
     sidecar = master.with_name(master.name + ".notes.json")
     if not sidecar.exists():
         return {}
     payload = json.loads(sidecar.read_text(encoding="utf-8"))
-    return {int(n["id"]): str(n["number"]) for n in payload.get("notes", [])
-            if n.get("number") is not None}
+    out = {}
+    for n in payload.get("notes", []):
+        on = n.get("printed_on") or {}
+        out[int(n["id"])] = {
+            "number": None if n.get("number") is None else str(n["number"]),
+            "printed_on": on.get("label"),
+            "collection": n.get("collection"),
+        }
+    return out
 
 
 def _region_at(marks: list[tuple[str, int]], offset: int) -> str:
@@ -305,8 +314,217 @@ def _pull_pages_before_headings(blocks: list[dict]) -> list[dict]:
     return out
 
 
-def document_model(master: str | Path) -> dict:
-    """The master at ``master`` as blocks, runs and notes (see module doc)."""
+def _plain(runs: list[dict]) -> str:
+    return "".join(r["s"] for r in runs if r["t"] == "text").strip()
+
+
+def _key(s: str | None) -> str:
+    return re.sub(r"\W+", " ", (s or "").casefold()).strip()
+
+
+_CONTENTS_HEADS = {"inhalt", "inhaltsverzeichnis", "contents", "table of contents",
+                   "table des matières", "sommaire", "indice", "índice", "inhoud"}
+_NOTES_HEAD = {"de": "Anmerkungen", "fr": "Notes", "it": "Note", "es": "Notas"}
+
+
+def _front_matter(blocks: list[dict], title: str) -> tuple[list[dict], list[list[dict]]]:
+    """What stands before the first page marker, made into book front matter.
+
+    The title page and its verso are set from the metadata, so a heading
+    repeating the title goes, and the text of a ``front-matter`` region (the
+    source's title page and imprint) moves to the verso. A table of contents
+    is replaced by one set from the headings, with this setting's pages and
+    links. Every other section of the front matter starts a page of its own.
+    Returns the blocks and the imprint paragraphs.
+    """
+    first = next((i for i, b in enumerate(blocks) if b["t"] == "page"), None)
+    if first is None:
+        # Without pages there is no telling front matter from text.
+        return [{"t": "body", "front": False}] + blocks, []
+    front, rest = blocks[:first], blocks[first:]
+    imprint = [b["runs"] for b in front if b.get("region") == "front-matter" and "runs" in b
+               and b["t"] != "heading"]
+    front = [b for b in front if b.get("region") != "front-matter"]
+    if front and front[0]["t"] == "heading" and _key(_plain(front[0]["runs"])) == _key(title):
+        front = front[1:]
+    out: list[dict] = []
+    skipping = False
+    for b in front:
+        if b["t"] == "heading":
+            skipping = False
+            if b.get("region") == "contents" or _key(_plain(b["runs"])) in _CONTENTS_HEADS:
+                out.append({"t": "toc", "runs": b["runs"]})
+                skipping = True
+                continue
+            if out:
+                out.append({"t": "break"})
+        elif b.get("region") == "contents":
+            if not any(x["t"] == "toc" for x in out):
+                out.append({"t": "toc", "runs": []})
+            skipping = True
+        if not skipping:
+            out.append(b)
+    # What opens the front matter without a head of its own -- an author
+    # line, a dedication -- is a page of its own, set in the middle.
+    k = next((i for i, b in enumerate(out) if b["t"] != "para"), len(out))
+    if k:
+        out = [{"t": "dedication", "paras": [b["runs"] for b in out[:k]]}] + out[k:]
+    # The text begins on a right-hand page of its own; its first page marker
+    # needs no break of its own.
+    if rest:
+        rest[0] = dict(rest[0], first=True)
+    return out + [{"t": "body", "front": bool(out)}] + rest, imprint
+
+
+def _level_headings(blocks: list[dict]) -> None:
+    """Set the coarsest depth of the text as the first.
+
+    Depth is nesting, not rank (spec §4.4): a master whose title is its only
+    ``#`` has its chapters on ``##``, and a chapter must still look like
+    one. The headings of the text, from its first page on, decide.
+    """
+    first = next((i for i, b in enumerate(blocks) if b["t"] == "page"), 0)
+    depths = [b["depth"] for b in blocks[first:] if b["t"] == "heading"]
+    shift = min(depths, default=1) - 1
+    for b in blocks:
+        if b["t"] == "heading":
+            b["depth"] = max(1, b["depth"] - shift)
+
+
+def imprint_title(blocks: list[dict]) -> str:
+    """The first line of the source's own title page, where the master has
+    one as a ``front-matter`` region and no title in its metadata."""
+    for b in blocks:
+        if b["t"] == "page":
+            return ""
+        if b.get("region") == "front-matter" and b["t"] == "para":
+            lines, line = [], []
+            for r in b["runs"]:
+                if r["t"] == "br":
+                    lines.append(line)
+                    line = []
+                else:
+                    line.append(r)
+            return _plain(lines[0] if lines else line)
+    return ""
+
+
+def _labels_ordered(labels: list[str]) -> list[str]:
+    seen: dict[str, None] = {}
+    for label in labels:
+        seen.setdefault(label, None)
+    return list(seen)
+
+
+def _endnote_section(blocks: list[dict], endnotes: dict[int, dict], lang: str) -> list[dict]:
+    """The notes behind the text, set on the pages they are printed on.
+
+    A master from Scriptor keeps its notes section as a frame of headings and
+    page markers (spec §4.3, Endnotes); each page of the frame receives the
+    notes printed on it, under the head of their collection. A master without
+    that frame -- written by hand, or translated from one -- gets the section
+    set after the last page before the first one printed later than the notes.
+    """
+    pages = _labels_ordered([n["printed_on"] for _, n in sorted(endnotes.items())])
+    on_page: dict[str, list[int]] = {}
+    for ident, n in sorted(endnotes.items()):
+        on_page.setdefault(n["printed_on"], []).append(ident)
+    framed = {b["label"] for b in blocks if b["t"] == "page"} & set(pages)
+
+    def entry(ident: int) -> dict:
+        return {"t": "endnote", "id": ident}
+
+    if not framed:
+        section: list[dict] = [{"t": "heading", "depth": 1,
+                                "runs": [{"t": "text", "s": _NOTES_HEAD.get(lang, "Notes")}],
+                                "section": True}]
+        current = object()
+        for k, label in enumerate(pages):
+            section.append({"t": "page", "label": label})
+            if k == 0:
+                # The section head stands on the first page of the section.
+                section.insert(0, section.pop())
+            for ident in on_page[label]:
+                coll = endnotes[ident]["collection"]
+                if coll != current and coll:
+                    section.append({"t": "heading", "depth": 2,
+                                    "runs": [{"t": "text", "s": coll}], "outlined": False})
+                current = coll
+                section.append(entry(ident))
+        last = max((int(p) for p in pages if p.isdigit()), default=None)
+        at = len(blocks)
+        if last is not None:
+            at = next((i for i, b in enumerate(blocks) if b["t"] == "page"
+                       and b["label"].isdigit() and int(b["label"]) > last), len(blocks))
+        return blocks[:at] + section + blocks[at:]
+
+    out: list[dict] = []
+    current: object = object()
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        out.append(b)
+        i += 1
+        if b["t"] != "page" or b["label"] not in framed:
+            continue
+        frame = []
+        while i < len(blocks) and blocks[i]["t"] != "page":
+            frame.append(blocks[i])
+            i += 1
+        for ident in on_page.get(b["label"], []):
+            coll = endnotes[ident]["collection"]
+            if coll and coll != current:
+                # The head of the collection where the frame has it, with what
+                # stands before it; otherwise a head of its own.
+                k = next((j for j, f in enumerate(frame) if f["t"] == "heading"
+                          and _key(_plain(f["runs"])) == _key(coll)), None)
+                if k is None:
+                    out.append({"t": "heading", "depth": 2,
+                                "runs": [{"t": "text", "s": coll}], "outlined": False})
+                else:
+                    out.extend(frame[:k + 1])
+                    frame = frame[k + 1:]
+            current = coll
+            out.append(entry(ident))
+        out.extend(frame)
+    return out
+
+
+def _flow(blocks: list[dict], endnote_pages: set[str]) -> list[dict]:
+    """The blocks for a setting that runs on without the source's pages.
+
+    A page marker becomes a mark in the running text where its page begins;
+    a paragraph the page break had cut is one paragraph again. The frame of
+    a notes section goes: its notes are set as footnotes where they are cited.
+    """
+    out: list[dict] = []
+    pending: list[str] = []
+    in_notes = False
+    for b in blocks:
+        if b["t"] == "page":
+            in_notes = b["label"] in endnote_pages
+            if not in_notes:
+                pending.append(b["label"])
+            continue
+        if in_notes:
+            continue
+        if b["t"] in ("para", "item", "quote"):
+            marks = [{"t": "page", "label": p} for p in pending]
+            pending = []
+            prev = out[-1] if out else None
+            if b.get("cont") and prev and prev["t"] in ("para", "item", "quote"):
+                prev["runs"] = prev["runs"] + [{"t": "text", "s": " "}] + marks + b["runs"]
+                continue
+            b = dict(b, runs=marks + b["runs"], cont=False)
+        out.append(b)
+    return out
+
+
+def document_model(master: str | Path, *, flow: bool = False) -> dict:
+    """The master at ``master`` as blocks, runs and notes (see module doc).
+
+    With ``flow`` the blocks run on without the source's pages (``_flow``).
+    """
     master = Path(master)
     bundle = load_bundle(master)
     if bundle is not None:
@@ -316,7 +534,7 @@ def document_model(master: str | Path) -> dict:
         text = master.read_text(encoding="utf-8")
         metadata, known = read_metadata_block(text) or {}, None
     doc = parse_prepared(text)
-    printed = _printed_numbers(master)
+    sidecar = _notes_sidecar(master)
 
     inline = _Inline(known)
     blocks: list[dict] = []
@@ -327,23 +545,15 @@ def document_model(master: str | Path) -> dict:
         if opening and (known is None or opening.group("label") in known):
             blocks.append({"t": "page", "label": opening.group("label"), "opening": True})
             block = block[opening.end():]
-        blocks.extend(_block(inline, block, region))
+        for b in _block(inline, block, region):
+            if region != "main" and b["t"] != "page":
+                b["region"] = region
+            blocks.append(b)
         # Emphasis does not run on over a block boundary: an unclosed "*" is a
         # stray asterisk, not italics for the rest of the book.
         inline.italic = inline.bold = False
     blocks = _pull_pages_before_headings(blocks)
-
-    first = next((b for b in blocks if b["t"] == "page"), None)
-    if first is not None:
-        first["first"] = True
-
-    notes = {}
-    note_inline = _Inline(known, pages=False)
-    for fn in doc.footnotes:
-        note_inline.italic = note_inline.bold = False
-        number = printed.get(fn.ident, "*" if fn.ident == 0 else str(fn.ident))
-        notes[str(fn.ident)] = {"printed": number,
-                                "runs": _trim(note_inline.runs(" ".join(fn.definition.split())))}
+    _level_headings(blocks)
 
     lang = language(doc.body, metadata)
     title = metadata.get("title") or master.stem
@@ -353,16 +563,45 @@ def document_model(master: str | Path) -> dict:
         # the original's. Its own first heading, near the top, is the title.
         head = next((b for b in blocks[:6] if b["t"] == "heading" and b["depth"] == 1), None)
         if head:
-            title = "".join(r["s"] for r in head["runs"] if r["t"] == "text").strip() or title
+            title = _plain(head["runs"]) or title
+
+    if not metadata.get("title") and imprint_title(blocks):
+        title = imprint_title(blocks)
+    author = ", ".join(_authors(text, metadata))
+    if not author and " - " in master.stem:
+        # A master named "Author - Title" in a library folder.
+        author = master.stem.split(" - ", 1)[0].strip()
+
+    defined = {fn.ident for fn in doc.footnotes}
+    endnotes = {i: n for i, n in sidecar.items() if n["printed_on"] and i in defined}
+    blocks, imprint = _front_matter(blocks, title)
+    if flow:
+        blocks = _flow(blocks, {n["printed_on"] for n in endnotes.values()})
+    elif endnotes:
+        blocks = _endnote_section(blocks, endnotes, lang)
+    placed = {b["id"] for b in blocks if b["t"] == "endnote"}
+
+    notes = {}
+    note_inline = _Inline(known, pages=False)
+    for fn in doc.footnotes:
+        note_inline.italic = note_inline.bold = False
+        n = sidecar.get(fn.ident, {})
+        number = n.get("number") or ("*" if fn.ident == 0 else str(fn.ident))
+        notes[str(fn.ident)] = {"printed": number,
+                                "end": fn.ident in placed,
+                                "runs": _trim(note_inline.runs(" ".join(fn.definition.split())))}
+
     return {
         "meta": {
             "title": title,
-            "author": ", ".join(_authors(text, metadata)),
+            "author": author,
             "source": metadata.get("journal") or metadata.get("publisher") or "",
             "lang": lang,
             "format_version": metadata.get("format_version", ""),
             "master": master.name,
+            "flow": flow,
         },
+        "imprint": imprint,
         "blocks": blocks,
         "notes": notes,
     }

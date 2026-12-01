@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -68,6 +69,7 @@ class Report:
     profile: str = "reference"
     size: float = 0.0                    # the type size chosen for the volume
     tried: list[tuple[float, float]] = field(default_factory=list)  # (size, share)
+    flow: bool = False                   # set without the source's pages
 
     @property
     def overflow_share(self) -> float:
@@ -75,6 +77,10 @@ class Report:
 
     def text(self) -> str:
         per = PROFILES[self.profile]["per_page"]
+        if self.flow:
+            return "\n".join([f"Written: {self.pdf}",
+                              f"Profile: {self.profile}, flowing, type {self.size:g} pt",
+                              f"PDF pages: {self.pages}"])
         lines = [
             f"Written: {self.pdf}",
             f"Profile: {self.profile} ({per} page{'s' if per > 1 else ''} per source page), "
@@ -95,6 +101,11 @@ def _provenance(model: dict, profile: str) -> str:
     how = ("Jede Seite der Vorlage steht auf einer eigenen Seite; reicht eine nicht, "
            "folgen 50a, 50b." if per == 1 else
            "Jede Seite der Vorlage steht auf zwei Seiten (a links, b rechts).")
+    if meta.get("flow"):
+        return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“, {date.today().isoformat()}. "
+                "Fließend gesetzt: Die Seitenzahlen sind die dieses Satzes; wo eine Seite "
+                "der Vorlage beginnt, steht ihre Zahl in eckigen Klammern im Text. "
+                "Zitiert wird nach der Vorlage.")
     version = f", Format {meta['format_version']}" if meta["format_version"] else ""
     return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“{version}, "
             f"{date.today().isoformat()}. Die Seitenzahlen am Fuß sind die der Vorlage. {how}")
@@ -132,23 +143,55 @@ def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], i
         compiler = typst.Compiler(str(tmp / "main.typ"), root=str(tmp))
         pdf = compiler.compile()
         marks = json.loads(compiler.query("<pmark>", field="value"))
+        if model["meta"].get("flow"):
+            # Where the text begins: the pages before it are front matter.
+            starts = json.loads(compiler.query("<bodystart>", field="value"))
+            marks = [{"label": "", "page": starts[0]["page"]}] if starts else []
     return pdf, marks, len(pypdf.PdfReader(io.BytesIO(pdf)).pages)
+
+
+_ROMAN = [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
+          (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")]
+
+
+def _roman_value(label: str) -> int | None:
+    """The value of a lower-case Roman label ("vii" -> 7), None for others."""
+    if not label or not re.fullmatch(r"[ivxlcdm]+", label):
+        return None
+    value, rest = 0, label
+    for n, sym in _ROMAN:
+        while rest.startswith(sym):
+            value += n
+            rest = rest[len(sym):]
+    return value if not rest else None
+
+
+def _front_start(front: int, first_label: str) -> int:
+    """The Roman number of the first page of the front matter.
+
+    Where the source's own front matter begins with a Roman page (a preface
+    on vii), the front matter set before it counts up to that page, as the
+    source's did; otherwise it counts from i.
+    """
+    v = _roman_value(first_label)
+    return v - front if v is not None and v > front else 1
 
 
 def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             size: float | None = None, title_page: bool = True,
-            lang: str | None = None) -> Report:
+            lang: str | None = None, flow: bool = False) -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
-    with it, that size is used as given.
+    with it, that size is used as given. With ``flow`` the text runs on
+    without the source's pages and is set at the profile's size.
     """
     import pypdf
 
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r} (known: {', '.join(PROFILES)})")
     master, out = Path(master), Path(out)
-    model = document_model(master)
+    model = document_model(master, flow=flow)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page)
     if lang:
         model["meta"]["lang"] = lang
@@ -156,13 +199,18 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
     tried: list[tuple[float, float]] = []
     candidates = [size] if size is not None else []
-    if size is None:
+    if size is None and flow:
+        candidates.append(prof["size"])
+    elif size is None:
         s = prof["size"]
         while s >= prof["min_size"] - 1e-9:
             candidates.append(round(s, 2))
             s -= FIT_STEP
     for s in candidates:
         pdf, marks, total = _compile(model, prof, s)
+        if flow:
+            labels, overflow = [], []
+            break
         labels, overflow = _labels(marks, total, prof["per_page"])
         share = len(overflow) / len(marks) if marks else 0.0
         tried.append((s, share))
@@ -170,27 +218,33 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         # short article one page is already more than the share.
         if len(overflow) <= max(1, int(FIT_SHARE * len(marks))):
             break
+    if flow:
+        tried.append((s, 0.0))
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)
-    front = 0
-    for i, label in enumerate(labels):
-        if label:
-            writer.set_page_label(i, i, prefix=label)
-        else:
-            front += 1
-            writer.set_page_label(i, i, prefix=f"T{front}")
-    if prof["per_page"] == 2:
+    body = marks[0]["page"] - 1 if marks else total
+    if body:
+        writer.set_page_label(0, body - 1, style="/r",
+                              start=_front_start(body, marks[0]["label"] if marks else ""))
+    if flow and body < total:
+        writer.set_page_label(body, total - 1, style="/D", start=1)
+    else:
+        for i, label in enumerate(labels):
+            if label:
+                writer.set_page_label(i, i, prefix=label)
+    if prof["per_page"] == 2 and not flow:
         writer.page_layout = "/TwoPageLeft"
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("wb") as fh:
         writer.write(fh)
-    return Report(pdf=out, pages=total, source_pages=len(marks), overflow=overflow,
-                  profile=profile, size=tried[-1][0], tried=tried)
+    return Report(pdf=out, pages=total, source_pages=0 if flow else len(marks),
+                  overflow=overflow, profile=profile, size=tried[-1][0], tried=tried,
+                  flow=flow)
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
-         title_page: bool, lang: str | None) -> int:
+         title_page: bool, lang: str | None, flow: bool = False) -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -198,7 +252,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
         print("scriptor typeset needs the optional dependencies: "
               "pip install 'archilles-scriptor[pdf]' (typst, pypdf)")
         return 2
-    out = out or Path.cwd() / f"{src.stem}.{profile}.pdf"
-    report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang)
+    out = out or Path.cwd() / f"{src.stem}.{profile}{'.flow' if flow else ''}.pdf"
+    report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow)
     print(report.text())
     return 0
