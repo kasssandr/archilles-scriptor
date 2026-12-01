@@ -248,3 +248,15 @@ def test_a_flowing_setting_counts_its_own_pages(tmp_path):
     assert labels[:3] == ["i", "ii", "1"] and labels[-1] == str(len(labels) - 2)
     assert report.flow and not report.overflow
     assert "[2]" in reader.pages[2].extract_text()
+
+
+def test_margin_marks_set_the_page_number_beside_the_line(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    body = "[p. 1]\n\nEin Satz läuft [p. 2] weiter.\n"
+    out = tmp_path / "book.pdf"
+    typeset(_master(tmp_path, body), out, "reference", size=10.5, flow=True, marks="margin")
+    text = pypdf.PdfReader(str(out)).pages[2].extract_text()
+    assert "|" in text and "[2]" not in text and "2" in text.replace("1", "")

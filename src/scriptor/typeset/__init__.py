@@ -179,20 +179,25 @@ def _front_start(front: int, first_label: str) -> int:
 
 def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             size: float | None = None, title_page: bool = True,
-            lang: str | None = None, flow: bool = False) -> Report:
+            lang: str | None = None, flow: bool = False, marks: str = "inline") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
     with it, that size is used as given. With ``flow`` the text runs on
-    without the source's pages and is set at the profile's size.
+    without the source's pages and is set at the profile's size; ``marks``
+    says where the source's page numbers stand then: ``inline`` in brackets
+    in the text, ``margin`` in the outer margin beside the line, with a
+    stroke in the text where the page begins.
     """
     import pypdf
 
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r} (known: {', '.join(PROFILES)})")
+    if marks not in ("inline", "margin"):
+        raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
     master, out = Path(master), Path(out)
     model = document_model(master, flow=flow)
-    prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page)
+    prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     if lang:
         model["meta"]["lang"] = lang
     model["provenance"] = _provenance(model, profile)
@@ -244,7 +249,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
-         title_page: bool, lang: str | None, flow: bool = False) -> int:
+         title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -253,6 +258,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
               "pip install 'archilles-scriptor[pdf]' (typst, pypdf)")
         return 2
     out = out or Path.cwd() / f"{src.stem}.{profile}{'.flow' if flow else ''}.pdf"
-    report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow)
+    report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
+                     marks=marks)
     print(report.text())
     return 0

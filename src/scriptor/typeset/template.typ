@@ -98,6 +98,22 @@
       if n == none { super[#str(r.id)] }
       else if n.end { super(link(label("en-" + str(r.id)), n.printed)) }
       else { footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)]) }
+    } else if r.t == "page" and prof.marks == "margin" {
+      // A flowing setting marks where a source page begins: a stroke at the
+      // place, the page number in the outer margin beside the line, as an
+      // edition sets its line numbers.
+      text(fill: luma(140), "|")
+      h(0.25em, weak: true)
+      box(width: 0pt, context {
+        let x = here().position().x
+        let recto = calc.odd(here().page())
+        let gap = 2.5mm
+        let w = 12mm
+        let at = if recto { prof.width * 1mm - prof.outside * 1mm + gap } else { prof.outside * 1mm - gap - w }
+        place(top + left, dx: at - x, dy: -0.72em,
+              box(width: w, align(if recto { left } else { right },
+                  text(size: 0.72em, fill: luma(90), r.label))))
+      })
     } else if r.t == "page" {
       // A flowing setting marks where a source page begins.
       text(size: 0.7em, fill: luma(110), "[" + r.label + "]")
