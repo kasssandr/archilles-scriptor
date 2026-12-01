@@ -2727,6 +2727,7 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
     # master cannot say: the true depth of a heading past the sixth level.
     # Computed once and held: both renders declare the same division.
     from scriptor.document import structure_of_master
+    from scriptor.reflow.regions import FORMAT_VERSION
     from scriptor.structure import Witness, describe as describe_structure
     from scriptor.reflow.outline import fold
 
@@ -2744,7 +2745,7 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
     def structure_line(body: str, depths: list[tuple[int, str]]) -> str:
         if "structure" not in held:
             held["structure"] = structure_of_master(
-                body, depths, sources.table,
+                body, depths, sources.table, format_version=FORMAT_VERSION,
                 region_of=region_of_heading,
                 witness_of=lambda node: heading_witness(witnesses, node),
                 unplaced=[{"text": w.text, "page": w.page}

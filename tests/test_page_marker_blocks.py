@@ -122,6 +122,22 @@ def test_a_paragraph_opening_with_a_hash_is_escaped_not_a_heading():
     assert "\n# 9" not in out
 
 
+def test_the_structure_sidecar_reads_the_heading_pages_of_the_new_form():
+    # The reflow builds the structure from the body before the metadata block
+    # exists, so the reader must be told the version it writes: a heading on
+    # page 2 followed by the marker of page 3 stands on page 2.
+    from scriptor.document import structure_of_master
+    from scriptor.reflow.regions import FORMAT_VERSION
+    from scriptor.structure import SchemeTable
+
+    body = "[p. 2]\n\n# Kapitel am Fuß\n\n[p. 3]\n\nText.\n"
+    new = structure_of_master(body, [(1, "Kapitel am Fuß")], SchemeTable([]),
+                              format_version=FORMAT_VERSION)
+    old = structure_of_master(body, [(1, "Kapitel am Fuß")], SchemeTable([]))
+    assert [n.page for n in new.headings] == ["2"]
+    assert [n.page for n in old.headings] == ["3"]
+
+
 def test_the_page_in_force_reaches_paragraphs_without_a_marker_of_their_own():
     paras = ["[p. 1]", "Erster Absatz.", "Zweiter Absatz [p. 2] mit Umbruch.",
              "Dritter Absatz.", "[p. 3]", "Vierter Absatz."]

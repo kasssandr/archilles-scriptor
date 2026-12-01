@@ -347,7 +347,8 @@ _DEPTH_REACH = 4
 
 
 def structure_of_master(text: str, depths: Sequence[tuple[int, str]],
-                        table: SchemeTable, **kw) -> Structure:
+                        table: SchemeTable, *, format_version: str | None = None,
+                        **kw) -> Structure:
     """The structure of the master ``text``, listing its ``#`` lines in order.
 
     ``depths`` is what the producer knows and the master cannot say: the true
@@ -355,8 +356,14 @@ def structure_of_master(text: str, depths: Sequence[tuple[int, str]],
     The two lists are joined on the wording, one heading at a time, so that a
     line neither of them expected -- a '#' that came through in front matter --
     costs only itself: it keeps the depth its hashes print.
+
+    ``format_version`` names the version where ``text`` carries no metadata
+    block -- the producer writing the block from this very structure -- since
+    the page of a heading is read by it (``marker_follows_heading``).
     """
     doc = parse_prepared(text)
+    if format_version:
+        doc.format_version = format_version
     heads = master_headings(doc)
     lines: list[tuple[int, str]] = []
     k = 0
