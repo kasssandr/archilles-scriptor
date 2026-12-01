@@ -78,12 +78,22 @@ header {
 main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
 main.single { grid-template-columns: 1fr; }
 main.single .pane.orig { display: none; }
-.pane { min-width: 0; min-height: 0; overflow: auto; padding: 14px; position: relative; }
+.pane { min-width: 0; min-height: 0; overflow: auto; padding: 14px; position: relative; touch-action: pan-x pan-y; }
 .pane.orig { border-right: 1px solid var(--line); }
 .caption {
   font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
   margin: 0 auto 8px; display: flex; justify-content: space-between; gap: 8px;
 }
+/* Side by side, both pages lean towards the middle: the free room lies
+   outside, and the eye does not travel across it. */
+main:not(.single) .pane.orig .sheet, main:not(.single) .pane.orig .caption { margin-left: auto; margin-right: 0; }
+main:not(.single) .pane.tr .sheet, main:not(.single) .pane.tr .caption { margin-left: 0; margin-right: auto; }
+.sheet { transform-origin: top center; }
+main:not(.single) .pane.orig .sheet { transform-origin: top right; }
+main:not(.single) .pane.tr .sheet { transform-origin: top left; }
+.zoom { display: flex; align-items: center; gap: 4px; }
+.zoom button { min-width: 38px; padding: 6px 8px; }
+#zoomLevel { min-width: 4.2em; font-variant-numeric: tabular-nums; font-size: 13.5px; }
 .caption b { font-family: var(--book); font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); font-weight: 500; }
 .sheet { position: relative; margin: 0 auto; box-shadow: var(--page-shadow); background: #fff; }
 .sheet canvas { display: block; width: 100%; height: auto; }
@@ -136,6 +146,11 @@ label.slot.done { border-style: solid; border-color: var(--accent); }
     <input id="jump" type="text" inputmode="text" aria-label="Seite der Vorlage" autocomplete="off">
     <button id="next" type="button" aria-label="Nächste Seite">›</button>
     <button id="back" type="button" hidden>Zurück</button>
+  </div>
+  <div class="zoom" role="group" aria-label="Vergrößerung">
+    <button id="zoomOut" type="button" aria-label="Kleiner">−</button>
+    <button id="zoomLevel" type="button" title="Auf Breite zurücksetzen">100 %</button>
+    <button id="zoomIn" type="button" aria-label="Größer">+</button>
   </div>
   <span id="how" class="chip"></span>
   <div id="offset" class="offset" hidden>
@@ -338,17 +353,24 @@ function firstText() {
 }
 
 // --- showing a page ------------------------------------------------------------
-async function renderInto(pane, doc, index, caption, links) {
-  const page = await doc.getPage(index + 1);
-  const box = pane.clientWidth - 28;
-  const base = page.getViewport({ scale: 1 });
-  // A page as wide as the pane, but not wider than a comfortable column.
-  let scale = Math.min(box, 780) / base.width;
-  if (pane.classList.contains("orig")) {
-    // The original is a page to see whole: fit its height as well.
-    const tall = (pane.clientHeight - 60) / base.height;
-    scale = Math.max(0.2, Math.min(scale, tall));
+// Both pages are drawn at one scale, so that type of one size in print is of
+// one size on the screen and the two can be compared line by line. At 100 %
+// the wider of the two fills its pane; the zoom multiplies that.
+S.zoom = recall("synopse-zoom") || 1;
+const ZOOM_MIN = 0.4, ZOOM_MAX = 5;
+
+function visible(pane) { return pane.offsetParent !== null && pane.clientWidth > 0; }
+
+function fitScale(trPage, origPage) {
+  const fits = [];
+  for (const [pane, page] of [[$("paneTr"), trPage], [$("paneOrig"), origPage]]) {
+    if (page && visible(pane)) fits.push((pane.clientWidth - 28) / page.getViewport({ scale: 1 }).width);
   }
+  // Not beyond a comfortable reading size on a wide screen.
+  return Math.min(2.2, ...fits);
+}
+
+async function renderInto(pane, page, scale, caption, links) {
   const viewport = page.getViewport({ scale });
   const ratio = window.devicePixelRatio || 1;
   const canvas = document.createElement("canvas");
@@ -413,39 +435,86 @@ $("back").addEventListener("click", async () => {
 });
 
 let showing = 0;
-async function show(i) {
+async function show(i, keep = false) {
   i = Math.max(0, Math.min(S.tr.numPages - 1, i));
   const mine = ++showing;
   for (const t of S.tasks.splice(0)) { try { t.cancel(); } catch (e) {} }
+  const panes = [$("paneTr"), $("paneOrig")];
+  // On a zoom the place in the page stays where it was, in proportion.
+  const where = panes.map(p => [p.scrollTop / Math.max(1, p.scrollHeight), p.scrollLeft / Math.max(1, p.scrollWidth)]);
   S.at = i;
   const label = S.trLabels[i];
   $("jump").value = label;
   $("prev").disabled = i === 0;
   $("next").disabled = i === S.tr.numPages - 1;
+  $("zoomLevel").textContent = Math.round(S.zoom * 100) + " %";
   store("synopse:" + S.key, i);
   let shown = null;
   try {
-    shown = await renderInto($("paneTr"), S.tr, i,
+    const trPage = await S.tr.getPage(i + 1);
+    const o = origIndex(i);
+    const origPage = S.orig && o >= 0 ? await S.orig.getPage(o + 1) : null;
+    const scale = fitScale(trPage, origPage) * S.zoom;
+    shown = await renderInto($("paneTr"), trPage, scale,
       `<span>Übersetzung</span><b>S. ${esc(label)}</b>`, true);
     if (mine !== showing) return null;
-    $("paneTr").scrollTop = 0;
     if (S.orig) {
-      const o = origIndex(i);
-      if (o < 0) {
+      if (!origPage) {
         $("paneOrig").innerHTML = `<p class="none">Zu S. ${esc(label)} gibt es keine Seite im Original.<br>` +
           `Die Titelei und das Inhaltsverzeichnis dieses Satzes sind neu gesetzt.</p>`;
       } else {
         const ol = (S.origLabels && S.origLabels[o]) || "";
-        await renderInto($("paneOrig"), S.orig, o,
+        await renderInto($("paneOrig"), origPage, scale,
           `<span>Original</span><b>S. ${esc(sourceLabel(label))}</b>` +
           `<span>PDF-Seite ${o + 1}${ol && ol !== label ? " (" + esc(ol) + ")" : ""}</span>`, false);
       }
     }
+    panes.forEach((p, k) => {
+      p.scrollTop = keep ? where[k][0] * p.scrollHeight : 0;
+      p.scrollLeft = keep ? where[k][1] * p.scrollWidth : (p.id === "paneOrig" ? p.scrollWidth : 0);
+    });
   } catch (e) {
     if (!(e && e.name === "RenderingCancelledException")) console.error(e);
   }
   return shown;
 }
+
+// --- zoom ------------------------------------------------------------------------
+let zoomTimer = 0;
+function setZoom(z, now = false) {
+  S.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  store("synopse-zoom", S.zoom);
+  $("zoomLevel").textContent = Math.round(S.zoom * 100) + " %";
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(() => show(S.at, true), now ? 0 : 180);
+}
+$("zoomIn").addEventListener("click", () => setZoom(S.zoom * 1.2, true));
+$("zoomOut").addEventListener("click", () => setZoom(S.zoom / 1.2, true));
+$("zoomLevel").addEventListener("click", () => setZoom(1, true));
+// Ctrl + wheel, and the pinch of a touchpad, which browsers report the same way.
+$("desk").addEventListener("wheel", e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  setZoom(S.zoom * Math.exp(-e.deltaY / 300));
+}, { passive: false });
+// Two fingers on a touch screen: the sheets follow at once, drawn sharp after.
+let pinch = null;
+function spread(e) { const [a, b] = e.touches; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); }
+$("desk").addEventListener("touchstart", e => {
+  if (e.touches.length === 2) pinch = { d: spread(e), z: S.zoom, to: S.zoom };
+}, { passive: true });
+$("desk").addEventListener("touchmove", e => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  pinch.to = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pinch.z * spread(e) / pinch.d));
+  for (const s of document.querySelectorAll(".sheet")) s.style.transform = `scale(${pinch.to / S.zoom})`;
+}, { passive: false });
+$("desk").addEventListener("touchend", e => {
+  if (!pinch || e.touches.length >= 2) return;
+  const to = pinch.to;
+  pinch = null;
+  setZoom(to, true);
+});
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 
@@ -466,10 +535,18 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); show(S.at - 1); }
 });
 // Swipe sideways to turn.
-let swipe = null;
-$("desk").addEventListener("pointerdown", e => { swipe = { x: e.clientX, y: e.clientY }; });
+// Not while two fingers zoom, and not where a zoomed page scrolls sideways.
+let swipe = null, fingers = 0;
+$("desk").addEventListener("pointerdown", e => {
+  fingers++;
+  const pane = e.target.closest(".pane");
+  const scrolls = pane && pane.scrollWidth > pane.clientWidth + 2;
+  swipe = fingers === 1 && !scrolls && e.pointerType !== "mouse" ? { x: e.clientX, y: e.clientY } : null;
+});
+$("desk").addEventListener("pointercancel", () => { fingers = Math.max(0, fingers - 1); swipe = null; });
 $("desk").addEventListener("pointerup", e => {
-  if (!swipe) return;
+  fingers = Math.max(0, fingers - 1);
+  if (!swipe || pinch) { swipe = null; return; }
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
   swipe = null;
   if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) show(S.at + (dx < 0 ? 1 : -1));
@@ -498,6 +575,6 @@ if (window.matchMedia("(max-width: 760px)").matches) $("toggle").textContent = "
 let resizing = 0;
 window.addEventListener("resize", () => {
   clearTimeout(resizing);
-  resizing = setTimeout(() => { if (!$("desk").hidden) show(S.at); }, 200);
+  resizing = setTimeout(() => { if (!$("desk").hidden) show(S.at, true); }, 200);
 });
 </script>
