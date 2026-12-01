@@ -174,6 +174,9 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--marks", choices=("inline", "margin"), default="inline",
                     help="with --flow, where the source's page numbers stand: inline in "
                          "brackets, or in the outer margin with a stroke in the text")
+    ts.add_argument("--check", action="store_true",
+                    help="accept the PDF by PdfCraft's accessibility check (pdfcraft-cli on the "
+                         "PATH or in PDFCRAFT_CLI); exit 1 if it fails")
 
     ln = sub.add_parser(
         "learn",
@@ -345,7 +348,7 @@ def _dispatch(args, parser) -> int:
         from scriptor import typeset
         return typeset.main(args.src, args.out, args.profile, args.size,
                             not args.no_title_page, args.lang, flow=args.flow,
-                            marks=args.marks)
+                            marks=args.marks, check=args.check)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)

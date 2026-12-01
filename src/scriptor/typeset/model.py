@@ -268,10 +268,13 @@ def _block(inline: _Inline, text: str, region: str) -> list[dict]:
         return [{"t": "heading", "depth": len(m.group(1)), "runs": _trim(inline.runs(m.group(2)))}]
     if all(TABLE_LINE_RE.match(ln) for ln in lines):
         rows = [_cells(ln) for ln in lines if not TABLE_RULE_RE.match(ln)]
+        # The rows above the rule are the table's head (a pipe table has one).
+        head = next((i for i, ln in enumerate(lines) if TABLE_RULE_RE.match(ln)), 0)
         cols = max(len(r) for r in rows)
-        return [{"t": "table", "cols": cols,
-                 "rows": [[_trim(inline.runs(c)) for c in r + [""] * (cols - len(r))]
-                          for r in rows]}]
+        cells = [[_trim(inline.runs(c)) for c in r + [""] * (cols - len(r))] for r in rows]
+        return [{"t": "table", "cols": cols, "head": head, "rows": cells,
+                 "columns": [_plain(c) for c in cells[0]] if head else [],
+                 "notes": any(r["t"] == "note" for row in cells for c in row for r in c)}]
     if ITEM_RE.match(lines[0]):
         items: list[tuple[int, list[str]]] = []
         for ln in lines:

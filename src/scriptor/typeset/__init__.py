@@ -240,6 +240,11 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
                 writer.set_page_label(i, i, prefix=label)
     if prof["per_page"] == 2 and not flow:
         writer.page_layout = "/TwoPageLeft"
+    # The window shows the title, not the file name; and the file keeps the
+    # version Typst wrote (pypdf would declare 1.3, older than tagged PDF).
+    writer.create_viewer_preferences()
+    writer.viewer_preferences.display_doctitle = True
+    writer.pdf_header = reader.pdf_header
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("wb") as fh:
         writer.write(fh)
@@ -249,7 +254,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
-         title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline") -> int:
+         title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
+         check: bool = False) -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -261,4 +267,11 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks)
     print(report.text())
+    if check:
+        from scriptor.typeset.acceptance import accept
+
+        acceptance = accept(out)
+        print(acceptance.text())
+        if acceptance.checked and not acceptance.ok:
+            return 1
     return 0

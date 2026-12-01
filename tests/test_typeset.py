@@ -77,6 +77,8 @@ def test_a_pipe_table_is_a_table(tmp_path):
     table = _body(m)[0]
     assert table["t"] == "table" and table["cols"] == 3
     assert [[_text(c) for c in row] for row in table["rows"]] == [["a", "b", "c"], ["1", "2", "3"]]
+    # The row above the rule is the head, and names the columns.
+    assert table["head"] == 1 and table["columns"] == ["a", "b", "c"]
 
 
 # the runs ------------------------------------------------------------------
@@ -260,3 +262,45 @@ def test_margin_marks_set_the_page_number_beside_the_line(tmp_path):
     typeset(_master(tmp_path, body), out, "reference", size=10.5, flow=True, marks="margin")
     text = pypdf.PdfReader(str(out)).pages[2].extract_text()
     assert "|" in text and "[2]" not in text and "2" in text.replace("1", "")
+
+
+# acceptance ------------------------------------------------------------------------
+
+def _checker_says(monkeypatch, results, returncode=0):
+    import subprocess
+
+    from scriptor.typeset import acceptance
+
+    report = {"ok": True, "steps": [{"result": [{}]}, {"result": [{"results": results}]}]}
+    monkeypatch.setattr(acceptance, "checker", lambda: "pdfcraft-cli")
+    monkeypatch.setattr(acceptance.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, returncode, json.dumps(report).encode("utf-8"), b""))
+    return acceptance
+
+
+def test_the_acceptance_fails_on_a_rule_the_setting_breaks(monkeypatch, tmp_path):
+    acceptance = _checker_says(monkeypatch, [
+        {"rule": "tagged-pdf", "status": "passed", "findings": []},
+        {"rule": "logical-reading-order", "status": "manual", "findings": []},
+        {"rule": "title", "status": "failed", "findings": [{"message": "no title", "page": None}]},
+    ])
+    result = acceptance.accept(tmp_path / "book.pdf")
+    assert not result.ok and result.failed == [("title", ["no title"])]
+    assert (result.passed, result.manual) == (1, 1)
+
+
+def test_a_rule_failed_by_typsts_own_tagging_is_known_not_failed(monkeypatch, tmp_path):
+    acceptance = _checker_says(monkeypatch, [
+        {"rule": "lbl-lbody", "status": "failed",
+         "findings": [{"message": "Lbl element on page 3: not in an LI", "page": 3}]},
+    ])
+    result = acceptance.accept(tmp_path / "book.pdf")
+    assert result.ok and result.known == [("lbl-lbody", 1)]
+
+
+def test_without_the_checker_nothing_is_passed(monkeypatch, tmp_path):
+    from scriptor.typeset import acceptance
+
+    monkeypatch.setattr(acceptance, "checker", lambda: None)
+    result = acceptance.accept(tmp_path / "book.pdf")
+    assert not result.checked and not result.ok and "PDFCRAFT_CLI" in result.text()

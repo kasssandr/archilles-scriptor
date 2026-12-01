@@ -182,9 +182,22 @@
     } else if b.t == "table" {
       set par(first-line-indent: 0pt, justify: false)
       // One level only: a cell is itself a list of runs, which flatten() would
-      // take apart as well.
-      text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt,
-                              ..b.rows.map(row => row.map(c => runs(c))).join()))
+      // take apart as well. The head is a head for a reader that reads aloud,
+      // and the table says what it lists (its columns) as its summary.
+      let cells = b.rows.map(row => row.map(c => runs(c)))
+      let head = b.at("head", default: 0)
+      let cols = b.at("columns", default: ()).filter(c => c != "")
+      let summary = if doc.meta.lang == "de" { "Tabelle" } else { "Table" } + if cols.len() > 0 {
+        (if doc.meta.lang == "de" { " mit den Spalten: " } else { " with the columns: " }) + cols.join(", ")
+      } else { "" }
+      let t = text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt,
+        ..if head > 0 { (table.header(..cells.slice(0, head).join()),) } else { () },
+        ..cells.slice(head).join()))
+      // Typst gives a table its summary only as the alternative text of a
+      // figure, which replaces what it holds: a table with note anchors keeps
+      // them reachable and goes without.
+      show figure: set block(breakable: true)
+      if b.at("notes", default: false) { t } else { figure(alt: summary, t) }
     }
   }
 }
