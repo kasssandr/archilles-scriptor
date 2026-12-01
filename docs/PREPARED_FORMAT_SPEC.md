@@ -1,6 +1,6 @@
 # The Prepared Document Format
 
-**Version 0.6.0 (draft) · 2026-10-27 · MIT**
+**Version 0.7.0 (draft) · 2026-12-01 · MIT**
 
 This specification defines the *prepared document*: a scholarly text converted
 to plain Markdown in which the scholarly apparatus — footnotes, printed page
@@ -95,7 +95,7 @@ text:
 
 ```yaml
 ---
-format_version: 0.6.0
+format_version: 0.7.0
 chunking_strategy: scientific
 pagination: bottom edge, 95% of pages attested
 structure: 3 levels, chapters on level 1, 48 headings (45 contents, 3 numbering)
@@ -149,17 +149,43 @@ A page boundary is recorded inline, at its reading position, as:
   format, not a localisation; consumers MUST NOT expect `[S. …]` or other
   localised variants in a conforming document.
 - `LABEL` MUST NOT contain `]` or a line break.
-- The marker stands in running text exactly where the page break falls;
-  a paragraph that spans a page break carries the marker mid-paragraph. A page
-  whose break falls between paragraphs carries it at the start of the following
-  block.
+- The marker stands exactly where the page break falls. A paragraph that
+  spans a page break carries the marker in its running text, mid-paragraph.
+- A page whose break falls between two blocks — two paragraphs, a paragraph
+  and a heading, a heading and the text it opens — carries the marker as a
+  **block of its own**: on a line of its own, with an empty line before and
+  after it, in front of the block that opens the page.
 - Consumers MUST treat the marker as the citation address of all following text
   up to the next marker.
 
-A heading that opens a page stands before that page's marker: the marker is
-not pulled into the heading, and the marker that opens the following block
-addresses the heading as well. Consumers resolving the page of a heading SHOULD
-take the marker of the block that follows it.
+```
+… the last sentence of page 50.
+
+[p. 51]
+
+# Chapter Three
+
+The first sentence of page 51 …
+```
+
+A heading that opens a page stands *after* that page's marker; the marker is
+never pulled into the heading line. A heading printed at the foot of a page,
+whose text begins on the next, stands before the next page's marker, as it
+stood in print. Both follow from the one rule: the marker stands where the
+page turns.
+
+**Before 0.7.0** the marker at a block boundary opened the following block on
+the same line (`[p. 51] The first sentence …`), and a heading that opened a
+page stood *before* that page's marker, which then addressed the heading as
+well. Documents written that way remain conforming and are not rewritten:
+hand-edited masters outlive the convention they were written in. Consumers
+MUST read both forms. A consumer that takes every marker as the address of
+all following text reads both correctly, with one exception it SHOULD handle:
+in a document older than 0.7.0 a heading immediately followed by a block that
+opens with a marker belongs to that marker's page. A consumer that cannot
+tell the version SHOULD apply that exception wherever a heading is followed
+directly by a block opening with a marker — in a 0.7.0 document that shape
+does not occur.
 
 Where a table of contents was recognised, the first occurrence of a page marker
 that is a TOC target additionally carries a Pandoc anchor:
@@ -834,6 +860,15 @@ not declare the field — and errs on the side of keeping text: under `basic` a
 consumer may drop a note's definition from what it indexes, under `scientific`
 it keeps it with its anchor. The reference producer declares the field in
 every document it writes.
+
+0.7.0 sets a page marker that falls between two blocks as a block of its own
+(§4.2), and a heading that opens a page after its marker instead of before
+it. The marker syntax is unchanged, and so is what a marker means: the
+address of all following text. A consumer that reads it that way reads both
+forms alike. What 0.4.0 added for headings — the marker after a heading
+addresses the heading too — is now needed only for older documents, and §4.2
+says how to recognise them. Additive in that sense: nothing an older consumer
+relies on is redefined, and no document written before is rewritten.
 
 Producers SHOULD state the spec version they target, in the document's
 `format_version` field (§4.1) and in tool `--version` output. Until version

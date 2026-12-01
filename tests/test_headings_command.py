@@ -59,9 +59,11 @@ def test_every_entry_the_text_confirms_becomes_a_heading():
     assert report.placed == 3
 
 
-def test_a_heading_that_opens_a_page_stands_before_its_marker():
+def test_a_heading_that_opens_a_page_stands_after_its_marker():
+    # Spec §4.2 (0.7.0): the marker of the page the heading opens is a block
+    # of its own in front of it.
     out, _structure, _report = mark_headings(MASTER)
-    assert "# I. Die Ueberlieferung\n\n[p. 11] Ein erster Satz" in out
+    assert "[p. 11]\n\n# I. Die Ueberlieferung\n\nEin erster Satz" in out
 
 
 def test_nothing_but_the_heading_lines_is_written():
@@ -182,7 +184,7 @@ def test_a_designator_the_list_leaves_out_goes_into_the_heading():
         "## A. Die Handschriften",
         "# II. Der Text",
     ]
-    assert "# I. Die Ueberlieferung\n\n[p. 11] Ein erster Satz" in out
+    assert "[p. 11]\n\n# I. Die Ueberlieferung\n\nEin erster Satz" in out
     assert "\nI.\n" not in out and "[p. 11] I." not in out
 
 
@@ -199,7 +201,7 @@ def test_a_heading_with_its_designator_is_still_the_lists_entry():
 def test_a_designator_behind_the_tail_of_a_wrapped_heading_goes_with_the_next_one():
     """Bauer p. 84: '... mit der' / 'Vorlage 1. Platon und die Nachahmung ...'.
     The first heading reaches over the break to 'Vorlage'; the '1.' behind it
-    belongs to the second, and the page marker belongs behind both."""
+    belongs to the second, and the page marker stands in front of both."""
     contents = ("[region: contents]\n\n## Inhaltsverzeichnis\n\n"
                 "- [Die Antike: Aneignung als wertschaetzende Auseinandersetzung mit der "
                 "Vorlage](#p-84) — p. 84\n"
@@ -211,10 +213,11 @@ def test_a_designator_behind_the_tail_of_a_wrapped_heading_goes_with_the_next_on
             "sich mit der Aneignung in der Kunst auseinander, um seine Vorstellungen "
             "darzustellen.\n")
     out, _structure, _report = mark_headings(BLOCK + "\n" + contents + "\n" + body)
-    assert ("# I. Die Antike: Aneignung als wertschaetzende Auseinandersetzung mit der "
+    assert ("[p. 84]{#p-84}\n\n"
+            "# I. Die Antike: Aneignung als wertschaetzende Auseinandersetzung mit der "
             "Vorlage\n\n"
             "## 1. Platon und die Nachahmung der Wirklichkeit\n\n"
-            "[p. 84]{#p-84} Bereits Platon setzt sich") in out
+            "Bereits Platon setzt sich") in out
 
 
 def test_a_question_mark_that_ends_a_title_stays_in_the_heading():
@@ -225,7 +228,7 @@ def test_a_question_mark_that_ends_a_title_stays_in_the_heading():
         .replace("[p. 20] II. Der Text Hier beginnt",
                  "[p. 20] II. Welcher Text? Hier beginnt")
     out, _structure, _report = mark_headings(master)
-    assert "# II. Welcher Text?\n\n[p. 20] Hier beginnt" in out
+    assert "[p. 20]\n\n# II. Welcher Text?\n\nHier beginnt" in out
     assert "\n?" not in out
 
 

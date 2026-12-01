@@ -39,9 +39,12 @@ def _place(pages, wants, *, heads=None, source="printed", skip=()):
 
 
 def _read(pages, threshold: int = 40):
-    """(paragraph, depth) of every block the renderer would write."""
+    """(paragraph, depth) of every block the renderer would write, page
+    markers standing as blocks of their own (spec §4.2) left out."""
     paragraphs, _fn, _occ, levels = reconstruct_body(pages, threshold)
-    return list(zip(paragraphs, levels))
+    return [(p, lvl) for p, lvl in zip(paragraphs, levels)
+            if not (p.startswith("[p. ") and p.endswith("]") and "\n" not in p
+                    and p.count("[") == 1)]
 
 
 def _prose(n: int) -> list[str]:

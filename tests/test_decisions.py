@@ -97,7 +97,7 @@ def test_placing_a_marker_keeps_every_footnote_with_its_own_page():
     numbers — the exact corruption FnKey exists to prevent."""
     out = _render(dec.Decisions(accepted={("1", 2): 1}))
     assert _defs(out) == ["eins-1", "eins-2", "eins-3", "zwei-5", "zwei-6"]
-    body = out.split("\n\n")[0]
+    body = out.split("\n\n")[1]        # [0] is the opening "[p. 1]" block
     assert body.count("[^") == 5
     assert not body.rstrip().endswith("]") or "am Ende." in body  # no hanging ref
 

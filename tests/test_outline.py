@@ -249,7 +249,7 @@ def test_a_verified_chapter_start_becomes_a_heading(tmp_path):
     # The title is no longer glued to the first paragraph…
     assert "Narbonne Der lange erste Satz" not in text
     # …and the running head of the next page is gone, its folio kept as label.
-    assert "[p. 37] Der Text der Folgeseite" in text
+    assert "[p. 37]\n\nDer Text der Folgeseite" in text
 
 
 def test_a_heading_cut_from_the_page_still_triggers_the_mode():

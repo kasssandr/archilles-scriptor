@@ -269,12 +269,15 @@ def _present_markers(para: str) -> dict[int, int]:
     return {placed_number(m): m.start() for m in PLACED_MARKER_RE.finditer(para)}
 
 
-def _page_of(para: str, offset: int) -> str:
+def _page_of(para: str, offset: int, opening: str = "") -> str:
     """Printed page label of the nearest [p. …] marker at or before ``offset``.
 
     Returns the label, because that is what the reader looks up on the scan.
+    ``opening`` is the page in force where the paragraph begins: a paragraph
+    that opens a page has its marker as a block of its own in front of it
+    (spec §4.2), and one further down the page never had a marker at all.
     """
-    page = ""
+    page = opening
     for m in PAGE_MARKER_RE.finditer(para):
         if m.start() <= offset:
             page = m.group(1)
@@ -294,8 +297,12 @@ def analyse_paragraph(
     fns: dict[int, str],
     T: float = T_DEFAULT,
     evidence: GlyphEvidence | None = None,
+    page: str = "",
 ) -> list[FootnoteAnnotation]:
     """Find the unclaimed footnotes of one paragraph and their candidate glyphs.
+
+    ``page`` is the printed page in force where the paragraph begins (see
+    ``pages_in_force``); a marker inside the paragraph overrides it.
 
     A footnote ``num`` in ``fns`` is *unclaimed* when ``[num]`` is absent from
     ``para``. Only unclaimed footnotes that form an *interior gap* — bounded by
@@ -332,8 +339,23 @@ def analyse_paragraph(
         for c in cands:
             c.context = _context(para, c.span)
         cls = classify(cands, T, dominance=ev.informed(num))
-        annotations.append(FootnoteAnnotation(num, _page_of(para, start), cls, cands))
+        annotations.append(FootnoteAnnotation(num, _page_of(para, start, page), cls, cands))
     return annotations
+
+
+def pages_in_force(paragraphs: list[str]) -> list[str]:
+    """For each paragraph, the printed page in force where it begins.
+
+    That is the label of the last page marker in any paragraph before it --
+    the marker block in front of it included. "" before the first marker.
+    """
+    out: list[str] = []
+    page = ""
+    for para in paragraphs:
+        out.append(page)
+        for m in PAGE_MARKER_RE.finditer(para):
+            page = m.group(1)
+    return out
 
 
 def collect_evidence(
@@ -362,10 +384,11 @@ def annotate_paragraph(
     fns: dict[int, str],
     T: float = T_DEFAULT,
     evidence: GlyphEvidence | None = None,
+    page: str = "",
 ) -> tuple[str, list[FootnoteAnnotation]]:
     """Insert uncertainty flags for the unclaimed footnotes of one paragraph.
     Returns the annotated paragraph and the annotations behind it."""
-    annotations = analyse_paragraph(para, fns, T, evidence)
+    annotations = analyse_paragraph(para, fns, T, evidence, page)
     insertions: list[tuple[int, str]] = []  # (offset, flag), applied right-to-left
     present = _present_markers(para)
 
@@ -404,9 +427,10 @@ class Annotator:
         self.annotations: list[FootnoteAnnotation] = []
 
     def annotate(
-        self, para: str, fns: dict[int, str], evidence: GlyphEvidence | None = None
+        self, para: str, fns: dict[int, str], evidence: GlyphEvidence | None = None,
+        page: str = "",
     ) -> str:
-        out, anns = annotate_paragraph(para, fns, self.T, evidence)
+        out, anns = annotate_paragraph(para, fns, self.T, evidence, page)
         self.annotations.extend(anns)
         return out
 

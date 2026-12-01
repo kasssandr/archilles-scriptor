@@ -48,8 +48,10 @@ def test_the_paragraph_really_spans_the_page_break(tmp_path):
     heuristic ever splits these two pages, the collision cannot arise and the
     tests below would pass while proving nothing."""
     text = _reflow(tmp_path)
-    first_paragraph = text.split("\n\n")[0]
-    assert "[p. 1]" in first_paragraph and "[p. 2]" in first_paragraph
+    # The page opening the text has its marker as a block of its own (§4.2);
+    # the paragraph after it carries the second page's marker inline.
+    opening, first_paragraph = text.split("\n\n")[:2]
+    assert opening == "[p. 1]" and "[p. 2]" in first_paragraph
 
 
 def test_no_footnote_text_is_lost_across_the_page_break(tmp_path):
@@ -73,7 +75,7 @@ def test_each_body_marker_is_referenced_exactly_once(tmp_path):
     """Two footnotes must never collapse into one Pandoc id. A duplicate [^1]
     means one note's text was overwritten by the other's."""
     text = _reflow(tmp_path)
-    body = text.split("\n\n")[0]
+    body = text.split("\n\n")[1]        # [0] is the opening "[p. 1]" block
     refs = re.findall(r"\[\^(\d+)\]", body)
     assert refs == ["1", "2", "3", "4"], f"body markers: {refs}"
 
@@ -100,9 +102,9 @@ def test_render_book_does_not_depend_on_page_index():
     # fires and the two pages really do form one paragraph.
     out, _audit = render_book([p1, p2], threshold=10, fmt="md")
 
-    body = out.split("\n\n")[0]
+    opening, body = out.split("\n\n")[:2]
     # Without this the test would pass vacuously: two paragraphs cannot collide.
-    assert "[p. 1]" in body and "[p. 2]" in body, "pages did not share a paragraph"
+    assert opening == "[p. 1]" and "[p. 2]" in body, "pages did not share a paragraph"
 
     assert "Note von Seite eins." in out
     assert "Note von Seite zwei." in out

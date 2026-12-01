@@ -44,8 +44,8 @@ def test_the_paragraph_really_spans_the_page_break(tmp_path):
     """Guards the premise: if the paragraph ends at the page foot, the marker
     starts a fresh paragraph and there is nothing to place it inside of."""
     text = _reflow(tmp_path)
-    first_paragraph = _body(text).split("\n\n")[0]
-    assert "[p. 1]" in first_paragraph and "[p. 2]" in first_paragraph
+    opening, first_paragraph = _body(text).split("\n\n")[:2]
+    assert opening == "[p. 1]" and "[p. 2]" in first_paragraph
 
 
 def test_marker_follows_the_rejoined_word_not_the_whole_line(tmp_path):
