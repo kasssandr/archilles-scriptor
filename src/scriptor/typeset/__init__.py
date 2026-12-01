@@ -7,7 +7,13 @@ page, and the two are labelled ``50a`` and ``50b`` instead of pushing the
 rest of the volume out of step. In the ``tablet`` profile each source page is
 set on two pages in larger type, ``a`` on the left and ``b`` on the right of a
 tablet held sideways; a page that needs more takes four, never three, so that
-``a`` stays left.
+``a`` stays left. In the ``synopse`` profile each source page is set on
+exactly one page, as long as it needs to be: a page for the screen, read
+beside the original's page, never printed.
+
+Every setting carries in its document information which page of the source
+PDF each of its pages stands for (``ScriptorSourcePages``), where the
+pagination sidecar knows it, so that a reader can show the two side by side.
 
 The size of the type is chosen once for the whole volume, never page by page:
 a page set tighter than its neighbours shows when one leafs through. The
@@ -46,6 +52,14 @@ PROFILES: dict[str, dict] = {
         "per_page": 2, "width": 120, "height": 160,
         "top": 12, "bottom": 16, "inside": 12, "outside": 12,
         "size": 11.5, "min_size": 10.0, "note": 9.5, "folio": 8.5,
+        "leading": 0.62, "indent": 1.2,
+    },
+    # Half a tablet held sideways, beside the original; the height follows
+    # the page's text, so the size need not be fitted.
+    "synopse": {
+        "per_page": 1, "width": 120, "height": None, "auto_height": True,
+        "top": 10, "bottom": 12, "inside": 10, "outside": 10,
+        "size": 11.5, "min_size": 11.5, "note": 9.5, "folio": 8.5,
         "leading": 0.62, "indent": 1.2,
     },
 }
@@ -101,6 +115,9 @@ def _provenance(model: dict, profile: str) -> str:
     how = ("Jede Seite der Vorlage steht auf einer eigenen Seite; reicht eine nicht, "
            "folgen 50a, 50b." if per == 1 else
            "Jede Seite der Vorlage steht auf zwei Seiten (a links, b rechts).")
+    if PROFILES[profile].get("auto_height"):
+        how = ("Jede Seite der Vorlage steht auf genau einer Seite, so lang wie nötig, "
+               "zum Lesen neben dem Original.")
     if meta.get("flow"):
         return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“, {date.today().isoformat()}. "
                 "Fließend gesetzt: Die Seitenzahlen sind die dieses Satzes; wo eine Seite "
@@ -177,9 +194,21 @@ def _front_start(front: int, first_label: str) -> int:
     return v - front if v is not None and v > front else 1
 
 
+def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
+    """``[label, pos]`` for every page the pagination sidecar knows, in its
+    order: which physical page of the source PDF carries which label."""
+    path = Path(sidecar) if sidecar else master.with_name(master.name + ".pagination.json")
+    if not path.exists():
+        return []
+    pages = json.loads(path.read_text(encoding="utf-8")).get("pages", [])
+    return [[p["label"], p["pos"]] for p in pages
+            if p.get("label") is not None and p.get("pos") is not None]
+
+
 def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             size: float | None = None, title_page: bool = True,
-            lang: str | None = None, flow: bool = False, marks: str = "inline") -> Report:
+            lang: str | None = None, flow: bool = False, marks: str = "inline",
+            source_pages: str | Path | None = None) -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -188,6 +217,10 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     says where the source's page numbers stand then: ``inline`` in brackets
     in the text, ``margin`` in the outer margin beside the line, with a
     stroke in the text where the page begins.
+
+    ``source_pages`` is the pagination sidecar (spec §6.3) that says which
+    page of the source PDF carries which label; by default the master's own.
+    A translation has none of its own and is given its original's.
     """
     import pypdf
 
@@ -212,26 +245,29 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             candidates.append(round(s, 2))
             s -= FIT_STEP
     for s in candidates:
-        pdf, marks, total = _compile(model, prof, s)
+        pdf, pmarks, total = _compile(model, prof, s)
         if flow:
             labels, overflow = [], []
             break
-        labels, overflow = _labels(marks, total, prof["per_page"])
-        share = len(overflow) / len(marks) if marks else 0.0
+        labels, overflow = _labels(pmarks, total, prof["per_page"])
+        share = len(overflow) / len(pmarks) if pmarks else 0.0
         tried.append((s, share))
         # One page may always run over: that is what a/b is for, and in a
         # short article one page is already more than the share.
-        if len(overflow) <= max(1, int(FIT_SHARE * len(marks))):
+        if len(overflow) <= max(1, int(FIT_SHARE * len(pmarks))):
             break
     if flow:
         tried.append((s, 0.0))
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)
-    body = marks[0]["page"] - 1 if marks else total
+    pairs = _source_pages(master, source_pages)
+    if pairs:
+        writer.add_metadata({"/ScriptorSourcePages": json.dumps(pairs, ensure_ascii=False)})
+    body = pmarks[0]["page"] - 1 if pmarks else total
     if body:
         writer.set_page_label(0, body - 1, style="/r",
-                              start=_front_start(body, marks[0]["label"] if marks else ""))
+                              start=_front_start(body, pmarks[0]["label"] if pmarks else ""))
     if flow and body < total:
         writer.set_page_label(body, total - 1, style="/D", start=1)
     else:
@@ -248,14 +284,14 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("wb") as fh:
         writer.write(fh)
-    return Report(pdf=out, pages=total, source_pages=0 if flow else len(marks),
+    return Report(pdf=out, pages=total, source_pages=0 if flow else len(pmarks),
                   overflow=overflow, profile=profile, size=tried[-1][0], tried=tried,
                   flow=flow)
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
-         check: bool = False) -> int:
+         check: bool = False, source_pages: Path | None = None) -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -265,7 +301,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
         return 2
     out = out or Path.cwd() / f"{src.stem}.{profile}{'.flow' if flow else ''}.pdf"
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
-                     marks=marks)
+                     marks=marks, source_pages=source_pages)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept

@@ -1,0 +1,503 @@
+<title>Synopse</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Spectral:ital,wght@0,500;1,400&display=swap">
+<style>
+/* Layout: a reading desk -- the original page on the left, its translation on the
+   right, one bar above that turns both by the printed page number. */
+:root {
+  --desk: #e6e9ee;        /* the surface the pages lie on */
+  --bar: #f7f8fa;
+  --ink: #1d2430;
+  --muted: #5b6575;
+  --line: #cdd3dc;
+  --accent: #2f4f8f;      /* ink blue: links, focus, the page number */
+  --accent-soft: #dfe6f3;
+  --warn: #8a5a00;
+  --warn-soft: #fbefd6;
+  --page-shadow: 0 1px 3px rgba(20, 30, 50, .18), 0 6px 18px rgba(20, 30, 50, .08);
+  --ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --book: "Spectral", "Libertinus Serif", Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --desk: #161a21; --bar: #1e232c; --ink: #e3e7ee; --muted: #9aa4b4; --line: #333b48;
+    --accent: #9db7ec; --accent-soft: #24304a; --warn: #f0c46a; --warn-soft: #3a2f17;
+    --page-shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 6px 18px rgba(0, 0, 0, .35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --desk: #161a21; --bar: #1e232c; --ink: #e3e7ee; --muted: #9aa4b4; --line: #333b48;
+  --accent: #9db7ec; --accent-soft: #24304a; --warn: #f0c46a; --warn-soft: #3a2f17;
+  --page-shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 6px 18px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  background: var(--desk); color: var(--ink); font-family: var(--ui); font-size: 15px;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bar); }
+button, input { font: inherit; color: inherit; }
+button {
+  background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 12px; cursor: pointer; min-height: 38px;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; }
+button:focus-visible, input:focus-visible, label.slot:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The bar */
+header {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bar); border-bottom: 1px solid var(--line);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+}
+.mark { font-family: var(--book); font-weight: 500; font-size: 20px; letter-spacing: .01em; }
+.mark i { font-style: italic; font-weight: 400; color: var(--muted); font-size: 15px; margin-left: 6px; }
+.turn { display: flex; align-items: center; gap: 6px; }
+.turn input {
+  width: 6.5em; text-align: center; border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 8px; background: var(--desk); font-family: var(--book); font-size: 17px;
+  font-variant-numeric: tabular-nums; min-height: 38px;
+}
+.chip {
+  font-size: 12.5px; letter-spacing: .02em; padding: 4px 10px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); white-space: nowrap;
+}
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.spacer { flex: 1 1 auto; }
+.offset { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.offset button { min-height: 32px; padding: 2px 10px; }
+
+/* The desk */
+main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+main.single { grid-template-columns: 1fr; }
+main.single .pane.orig { display: none; }
+.pane { min-width: 0; min-height: 0; overflow: auto; padding: 14px; position: relative; }
+.pane.orig { border-right: 1px solid var(--line); }
+.caption {
+  font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+  margin: 0 auto 8px; display: flex; justify-content: space-between; gap: 8px;
+}
+.caption b { font-family: var(--book); font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); font-weight: 500; }
+.sheet { position: relative; margin: 0 auto; box-shadow: var(--page-shadow); background: #fff; }
+.sheet canvas { display: block; width: 100%; height: auto; }
+.sheet .hit { position: absolute; border-radius: 2px; cursor: pointer; }
+.sheet .hit:hover { background: rgba(47, 79, 143, .14); }
+.none {
+  margin: 40px auto; max-width: 30em; color: var(--muted); text-align: center; line-height: 1.5;
+}
+
+/* Choosing the two files */
+#start {
+  flex: 1 1 auto; overflow: auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px;
+}
+.intro { max-width: 46rem; margin: 0 auto; display: grid; gap: 22px; }
+.intro h1 { font-family: var(--book); font-weight: 500; font-size: 30px; margin: 0; text-wrap: balance; }
+.intro p { margin: 0; line-height: 1.55; color: var(--muted); max-width: 62ch; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+label.slot {
+  display: grid; gap: 8px; align-content: start; padding: 18px; border-radius: 10px;
+  border: 1.5px dashed var(--line); background: var(--bar); cursor: pointer; min-height: 150px;
+}
+label.slot.drag { border-color: var(--accent); background: var(--accent-soft); }
+label.slot.done { border-style: solid; border-color: var(--accent); }
+.slot .k { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.slot .t { font-family: var(--book); font-size: 19px; }
+.slot .f { font-size: 13.5px; color: var(--accent); overflow-wrap: anywhere; }
+.slot .h { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.slot input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.go { justify-self: start; background: var(--accent); color: var(--bar); border-color: var(--accent); padding: 10px 22px; font-weight: 600; }
+.note { font-size: 13px; color: var(--muted); line-height: 1.5; border-top: 1px solid var(--line); padding-top: 14px; }
+.err { color: var(--warn); font-size: 14px; }
+
+@media (max-width: 760px) {
+  .slots { grid-template-columns: 1fr; }
+  main { grid-template-columns: 1fr; }
+  main:not(.show-orig) .pane.orig { display: none; }
+  main.show-orig .pane.tr { display: none; }
+  .pane.orig { border-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<header id="bar" hidden>
+  <div class="mark">Synopse<i id="what"></i></div>
+  <div class="turn">
+    <button id="prev" type="button" aria-label="Vorige Seite">‹</button>
+    <input id="jump" type="text" inputmode="text" aria-label="Seite der Vorlage" autocomplete="off">
+    <button id="next" type="button" aria-label="Nächste Seite">›</button>
+    <button id="back" type="button" hidden>Zurück</button>
+  </div>
+  <span id="how" class="chip"></span>
+  <div id="offset" class="offset" hidden>
+    <span>Original verschieben</span>
+    <button id="offMinus" type="button" aria-label="Original eine Seite zurück">−1</button>
+    <button id="offPlus" type="button" aria-label="Original eine Seite vor">+1</button>
+  </div>
+  <div class="spacer"></div>
+  <button id="toggle" type="button">Original ausblenden</button>
+  <button id="change" type="button">Andere Dateien</button>
+</header>
+
+<section id="start">
+  <div class="intro">
+    <h1>Original und Übersetzung, Seite für Seite</h1>
+    <p>Links liegt die Seite der Vorlage, rechts ihre Übersetzung, so lang, wie sie sein muss.
+      Geblättert wird nach den gedruckten Seitenzahlen: Wer S. 138 aufschlägt, sieht beide Fassungen
+      von S. 138. Die Dateien bleiben auf diesem Gerät; nichts wird hochgeladen.</p>
+    <div class="slots">
+      <label class="slot" id="slotOrig">
+        <span class="k">Links</span>
+        <span class="t">Das Original</span>
+        <span class="h">Das PDF der Vorlage, so wie es vorliegt.</span>
+        <span class="f" id="nameOrig"></span>
+        <input id="fileOrig" type="file" accept="application/pdf,.pdf">
+      </label>
+      <label class="slot" id="slotTr">
+        <span class="k">Rechts</span>
+        <span class="t">Die Übersetzung</span>
+        <span class="h">Ein Satz-PDF von Scriptor, am besten im Profil <em>synopse</em>
+          (<code>scriptor typeset … --profile synopse</code>).</span>
+        <span class="f" id="nameTr"></span>
+        <input id="fileTr" type="file" accept="application/pdf,.pdf">
+      </label>
+    </div>
+    <button id="open" class="go" type="button" disabled>Nebeneinander lesen</button>
+    <div id="err" class="err" hidden></div>
+    <p class="note">Die Übersetzung allein lässt sich auch ohne Original lesen. Welche Seite des Originals
+      zu welcher Seite der Übersetzung gehört, steht im Satz-PDF, wo Scriptor es wusste; sonst nimmt die
+      Synopse die Seitenzahlen des Original-PDFs, und wo es keine hat, lässt sich das Original von Hand
+      verschieben, bis beide Seiten übereinstimmen.</p>
+  </div>
+</section>
+
+<main id="desk" hidden>
+  <div class="pane orig" id="paneOrig"></div>
+  <div class="pane tr" id="paneTr"></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+"use strict";
+const pdfjs = window.pdfjsLib;
+pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const $ = id => document.getElementById(id);
+const files = { orig: null, tr: null };
+const S = {
+  orig: null, tr: null,          // pdf.js documents
+  trLabels: [], origLabels: null,
+  toOrig: [],                    // translation page index -> original page index (or -1)
+  how: "", offset: 0, mode: "",  // mode: "sidecar" | "labels" | "offset" | "none"
+  at: 0, history: [], tasks: [],
+  key: "",
+};
+
+function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function recall(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+
+// --- choosing the files -------------------------------------------------------
+function take(which, file) {
+  if (!file) return;
+  files[which] = file;
+  $(which === "orig" ? "nameOrig" : "nameTr").textContent = file.name;
+  $(which === "orig" ? "slotOrig" : "slotTr").classList.add("done");
+  $("open").disabled = !files.tr;
+}
+for (const [which, slot, input] of [["orig", "slotOrig", "fileOrig"], ["tr", "slotTr", "fileTr"]]) {
+  $(input).addEventListener("change", e => take(which, e.target.files[0]));
+  const el = $(slot);
+  el.addEventListener("dragover", e => { e.preventDefault(); el.classList.add("drag"); });
+  el.addEventListener("dragleave", () => el.classList.remove("drag"));
+  el.addEventListener("drop", e => {
+    e.preventDefault(); el.classList.remove("drag");
+    take(which, e.dataTransfer.files[0]);
+  });
+}
+
+async function load(file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  return pdfjs.getDocument({ data }).promise;
+}
+
+$("open").addEventListener("click", async () => {
+  $("err").hidden = true;
+  $("open").disabled = true;
+  $("open").textContent = "Wird geöffnet …";
+  try {
+    S.tr = await load(files.tr);
+    S.orig = files.orig ? await load(files.orig) : null;
+    await prepare();
+    $("start").hidden = true; $("bar").hidden = false; $("desk").hidden = false;
+    $("desk").classList.toggle("single", !S.orig);
+    $("toggle").hidden = !S.orig;
+    const saved = recall("synopse:" + S.key);
+    await show(saved && saved < S.tr.numPages ? saved : firstText());
+  } catch (e) {
+    $("err").textContent = "Die Datei ließ sich nicht als PDF öffnen (" + (e && e.message || e) + ").";
+    $("err").hidden = false;
+  }
+  $("open").disabled = !files.tr;
+  $("open").textContent = "Nebeneinander lesen";
+});
+
+$("change").addEventListener("click", () => {
+  $("start").hidden = false; $("bar").hidden = true; $("desk").hidden = true;
+});
+
+// --- which original page belongs to which translated page --------------------
+async function prepare() {
+  const n = S.tr.numPages;
+  S.trLabels = (await S.tr.getPageLabels()) || Array.from({ length: n }, (_, i) => String(i + 1));
+  S.key = files.tr.name;
+  $("what").textContent = files.tr.name.replace(/\.pdf$/i, "");
+  S.toOrig = new Array(n).fill(-1);
+  S.history = [];
+  if (!S.orig) { S.mode = "none"; setHow(); return; }
+
+  // 1. The translation knows it: [label, pos] from Scriptor's pagination sidecar.
+  let pairs = null;
+  try {
+    const meta = await S.tr.getMetadata();
+    const raw = meta && meta.info && meta.info.Custom && meta.info.Custom.ScriptorSourcePages;
+    if (raw) pairs = JSON.parse(raw);
+  } catch (e) { pairs = null; }
+  if (Array.isArray(pairs) && pairs.length) {
+    S.mode = "sidecar";
+    matchByOccurrence(pairs.map(p => [String(p[0]), Number(p[1]) - 1]));
+  } else {
+    // 2. The original PDF's own page labels.
+    S.origLabels = await S.orig.getPageLabels();
+    const common = S.origLabels ? S.trLabels.filter(l => S.origLabels.includes(l)).length : 0;
+    if (S.origLabels && common >= Math.min(3, n)) {
+      S.mode = "labels";
+      matchByOccurrence(S.origLabels.map((l, i) => [l, i]));
+    } else {
+      // 3. By hand: arabic page numbers counted from a shift.
+      S.mode = "offset";
+      S.offset = recall("synopse-offset:" + S.key) ?? 0;
+    }
+  }
+  setHow();
+}
+
+function matchByOccurrence(list) {
+  const seen = new Map();
+  const where = new Map();
+  for (const [label, idx] of list) {
+    const k = (seen.get(label) || 0) + 1; seen.set(label, k);
+    where.set(label + "#" + k, idx);
+  }
+  // A label may recur (a second pagination); the k-th 50 of the translation is
+  // the k-th 50 of the original. 50a, 50b of a reference setting are both 50.
+  const count = new Map();
+  S.trLabels.forEach((label, i) => {
+    const base = sourceLabel(label);
+    if (base === label || /a$/.test(label)) count.set(base, (count.get(base) || 0) + 1);
+    const idx = where.get(base + "#" + (count.get(base) || 1));
+    S.toOrig[i] = idx === undefined ? -1 : idx;
+  });
+}
+
+function sourceLabel(label) { return label.replace(/^(\d+)[a-z]$/, "$1"); }
+
+function origIndex(i) {
+  if (!S.orig) return -1;
+  if (S.mode !== "offset") return S.toOrig[i];
+  const label = S.trLabels[i];
+  const n = parseInt(label, 10);
+  if (!/^\d+[a-z]?$/.test(label)) return -1;
+  const idx = n - 1 + S.offset;
+  return idx >= 0 && idx < S.orig.numPages ? idx : -1;
+}
+
+function setHow() {
+  const how = $("how");
+  how.classList.remove("warn");
+  $("offset").hidden = S.mode !== "offset";
+  if (S.mode === "sidecar") how.textContent = "Zuordnung aus dem Satz-PDF";
+  else if (S.mode === "labels") how.textContent = "Zuordnung über die Seitenzahlen des Originals";
+  else if (S.mode === "offset") {
+    how.textContent = "Zuordnung von Hand" + (S.offset ? ` (${S.offset > 0 ? "+" : ""}${S.offset})` : "");
+    how.classList.add("warn");
+  } else how.textContent = "Ohne Original";
+}
+
+function firstText() {
+  const i = S.trLabels.findIndex(l => /^\d/.test(l));
+  return i < 0 ? 0 : i;
+}
+
+// --- showing a page ------------------------------------------------------------
+async function renderInto(pane, doc, index, caption, links) {
+  const page = await doc.getPage(index + 1);
+  const box = pane.clientWidth - 28;
+  const base = page.getViewport({ scale: 1 });
+  // A page as wide as the pane, but not wider than a comfortable column.
+  let scale = Math.min(box, 780) / base.width;
+  if (pane.classList.contains("orig")) {
+    // The original is a page to see whole: fit its height as well.
+    const tall = (pane.clientHeight - 60) / base.height;
+    scale = Math.max(0.2, Math.min(scale, tall));
+  }
+  const viewport = page.getViewport({ scale });
+  const ratio = window.devicePixelRatio || 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(viewport.width * ratio);
+  canvas.height = Math.floor(viewport.height * ratio);
+  const sheet = document.createElement("div");
+  sheet.className = "sheet";
+  sheet.style.width = Math.floor(viewport.width) + "px";
+  sheet.appendChild(canvas);
+  const cap = document.createElement("div");
+  cap.className = "caption";
+  cap.style.width = Math.floor(viewport.width) + "px";
+  cap.innerHTML = caption;
+  const task = page.render({
+    canvasContext: canvas.getContext("2d"), viewport,
+    transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
+  });
+  S.tasks.push(task);
+  await task.promise;
+  pane.replaceChildren(cap, sheet);
+  if (links) await addLinks(page, viewport, sheet);
+  return { viewport, sheet };
+}
+
+async function addLinks(page, viewport, sheet) {
+  const notes = await page.getAnnotations({ intent: "display" });
+  for (const a of notes) {
+    if (a.subtype !== "Link" || !a.dest) continue;
+    const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(a.rect);
+    const hit = document.createElement("button");
+    hit.className = "hit"; hit.type = "button";
+    hit.setAttribute("aria-label", "Zur Anmerkung");
+    Object.assign(hit.style, {
+      left: Math.min(x1, x2) - 2 + "px", top: Math.min(y1, y2) - 2 + "px",
+      width: Math.abs(x2 - x1) + 4 + "px", height: Math.abs(y2 - y1) + 4 + "px",
+      border: "0", padding: "0", minHeight: "0",
+    });
+    hit.addEventListener("click", () => follow(a.dest));
+    sheet.appendChild(hit);
+  }
+}
+
+async function follow(dest) {
+  const explicit = typeof dest === "string" ? await S.tr.getDestination(dest) : dest;
+  if (!explicit) return;
+  const index = typeof explicit[0] === "object" ? await S.tr.getPageIndex(explicit[0]) : explicit[0];
+  S.history.push({ at: S.at, top: $("paneTr").scrollTop });
+  $("back").hidden = false;
+  const shown = await show(index);
+  if (shown && explicit[1] && explicit[1].name === "XYZ" && explicit[3] != null) {
+    const [, y] = shown.viewport.convertToViewportPoint(explicit[2] || 0, explicit[3]);
+    $("paneTr").scrollTop = Math.max(0, y - 30);
+  }
+}
+
+$("back").addEventListener("click", async () => {
+  const last = S.history.pop();
+  $("back").hidden = !S.history.length;
+  if (!last) return;
+  await show(last.at);
+  $("paneTr").scrollTop = last.top;
+});
+
+let showing = 0;
+async function show(i) {
+  i = Math.max(0, Math.min(S.tr.numPages - 1, i));
+  const mine = ++showing;
+  for (const t of S.tasks.splice(0)) { try { t.cancel(); } catch (e) {} }
+  S.at = i;
+  const label = S.trLabels[i];
+  $("jump").value = label;
+  $("prev").disabled = i === 0;
+  $("next").disabled = i === S.tr.numPages - 1;
+  store("synopse:" + S.key, i);
+  let shown = null;
+  try {
+    shown = await renderInto($("paneTr"), S.tr, i,
+      `<span>Übersetzung</span><b>S. ${esc(label)}</b>`, true);
+    if (mine !== showing) return null;
+    $("paneTr").scrollTop = 0;
+    if (S.orig) {
+      const o = origIndex(i);
+      if (o < 0) {
+        $("paneOrig").innerHTML = `<p class="none">Zu S. ${esc(label)} gibt es keine Seite im Original.<br>` +
+          `Die Titelei und das Inhaltsverzeichnis dieses Satzes sind neu gesetzt.</p>`;
+      } else {
+        const ol = (S.origLabels && S.origLabels[o]) || "";
+        await renderInto($("paneOrig"), S.orig, o,
+          `<span>Original</span><b>S. ${esc(sourceLabel(label))}</b>` +
+          `<span>PDF-Seite ${o + 1}${ol && ol !== label ? " (" + esc(ol) + ")" : ""}</span>`, false);
+      }
+    }
+  } catch (e) {
+    if (!(e && e.name === "RenderingCancelledException")) console.error(e);
+  }
+  return shown;
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+// --- turning --------------------------------------------------------------------
+$("prev").addEventListener("click", () => show(S.at - 1));
+$("next").addEventListener("click", () => show(S.at + 1));
+$("jump").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const want = e.target.value.trim().replace(/^S\.\s*/i, "");
+  let i = S.trLabels.indexOf(want);
+  if (i < 0) i = S.trLabels.indexOf(want + "a");
+  if (i >= 0) show(i); else e.target.value = S.trLabels[S.at];
+  e.target.blur();
+});
+document.addEventListener("keydown", e => {
+  if ($("desk").hidden || e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); show(S.at + 1); }
+  if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); show(S.at - 1); }
+});
+// Swipe sideways to turn.
+let swipe = null;
+$("desk").addEventListener("pointerdown", e => { swipe = { x: e.clientX, y: e.clientY }; });
+$("desk").addEventListener("pointerup", e => {
+  if (!swipe) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) show(S.at + (dx < 0 ? 1 : -1));
+});
+
+for (const [id, d] of [["offMinus", -1], ["offPlus", 1]]) {
+  $(id).addEventListener("click", () => {
+    S.offset += d; store("synopse-offset:" + S.key, S.offset); setHow(); show(S.at);
+  });
+}
+
+$("toggle").addEventListener("click", () => {
+  const desk = $("desk");
+  const narrow = window.matchMedia("(max-width: 760px)").matches;
+  if (narrow) {
+    desk.classList.toggle("show-orig");
+    $("toggle").textContent = desk.classList.contains("show-orig") ? "Übersetzung zeigen" : "Original zeigen";
+  } else {
+    desk.classList.toggle("single");
+    $("toggle").textContent = desk.classList.contains("single") ? "Original einblenden" : "Original ausblenden";
+  }
+  show(S.at);
+});
+if (window.matchMedia("(max-width: 760px)").matches) $("toggle").textContent = "Original zeigen";
+
+let resizing = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => { if (!$("desk").hidden) show(S.at); }, 200);
+});
+</script>

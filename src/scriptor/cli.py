@@ -158,9 +158,14 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
     ts.add_argument("--out", type=Path, default=None,
                     help="output PDF (default: <src stem>.<profile>.pdf in the current directory)")
-    ts.add_argument("--profile", choices=("reference", "tablet"), default="reference",
+    ts.add_argument("--profile", choices=("reference", "tablet", "synopse"), default="reference",
                     help="reference: one page per source page, 50a/50b where one is not enough; "
-                         "tablet: two pages per source page, a left and b right")
+                         "tablet: two pages per source page, a left and b right; "
+                         "synopse: one page per source page, as long as it needs, to read "
+                         "beside the original on a screen")
+    ts.add_argument("--source-pages", type=Path, default=None,
+                    help="pagination sidecar saying which page of the source PDF carries which "
+                         "label (default: the master's own); a translation names its original's")
     ts.add_argument("--size", type=float, default=None,
                     help="type size in pt for the whole volume (default: fitted, see --help of the module)")
     ts.add_argument("--lang", default=None,
@@ -348,7 +353,8 @@ def _dispatch(args, parser) -> int:
         from scriptor import typeset
         return typeset.main(args.src, args.out, args.profile, args.size,
                             not args.no_title_page, args.lang, flow=args.flow,
-                            marks=args.marks, check=args.check)
+                            marks=args.marks, check=args.check,
+                            source_pages=args.source_pages)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)

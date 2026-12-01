@@ -47,7 +47,7 @@
 #set document(title: doc.meta.title, author: if doc.meta.author != "" { doc.meta.author } else { () })
 #set page(
   width: prof.width * 1mm,
-  height: prof.height * 1mm,
+  height: if prof.at("auto_height", default: false) { auto } else { prof.height * 1mm },
   margin: (top: prof.top * 1mm, bottom: prof.bottom * 1mm,
            inside: prof.inside * 1mm, outside: prof.outside * 1mm),
   footer: context {

@@ -304,3 +304,24 @@ def test_without_the_checker_nothing_is_passed(monkeypatch, tmp_path):
     monkeypatch.setattr(acceptance, "checker", lambda: None)
     result = acceptance.accept(tmp_path / "book.pdf")
     assert not result.checked and not result.ok and "PDFCRAFT_CLI" in result.text()
+
+
+# synopse -------------------------------------------------------------------------------
+
+def test_the_synopse_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    long = " ".join(["Ein Satz, der die Seite füllt und weiterläuft."] * 160)
+    body = f"[p. 1]\n\nKurz.\n\n[p. 2]\n\n{long}\n\n[p. 3]\n\nEnde.\n"
+    master = _master(tmp_path, body, labels=["1", "2", "3"])
+    out = tmp_path / "book.pdf"
+    report = typeset(master, out, "synopse", title_page=False)
+    reader = pypdf.PdfReader(str(out))
+    labels = [reader.page_labels[i] for i in range(len(reader.pages))]
+    heights = [float(p.mediabox.height) for p in reader.pages]
+    assert labels == ["1", "2", "3"] and not report.overflow
+    assert heights[1] > 2 * heights[0]
+    # Which page of the source PDF each label stands for, from the sidecar.
+    assert json.loads(reader.metadata["/ScriptorSourcePages"]) == [["1", 1], ["2", 2], ["3", 3]]
