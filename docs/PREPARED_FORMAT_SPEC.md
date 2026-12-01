@@ -182,10 +182,11 @@ hand-edited masters outlive the convention they were written in. Consumers
 MUST read both forms. A consumer that takes every marker as the address of
 all following text reads both correctly, with one exception it SHOULD handle:
 in a document older than 0.7.0 a heading immediately followed by a block that
-opens with a marker belongs to that marker's page. A consumer that cannot
-tell the version SHOULD apply that exception wherever a heading is followed
-directly by a block opening with a marker — in a 0.7.0 document that shape
-does not occur.
+opens with a marker belongs to that marker's page. In a 0.7.0 document the
+same shape means the opposite — a heading printed at the foot of a page, the
+next page's marker behind it — so the two forms are told apart by
+`format_version` (§4.1), not by their shape. A document that declares no
+version is read as one written before 0.7.0.
 
 Where a table of contents was recognised, the first occurrence of a page marker
 that is a TOC target additionally carries a Pandoc anchor:
@@ -373,6 +374,8 @@ further chapters marks those chapters `main` again.
 
 Literal `*` and `_` in the source text are backslash-escaped, so that OCR
 artefacts can never toggle Markdown emphasis and silently swallow characters.
+A paragraph whose text opens with `#` followed by a blank has that hash
+escaped (`\#`), so that it is never read as a heading.
 The format's own constructs (`[^N]`, `[p. …]`, `[region: …]`, leading `#`,
 flags, `<dnt>`) never contain these characters; the one emphasis the format
 sets itself is the one around a heading below the sixth depth (§4.4).

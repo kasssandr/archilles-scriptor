@@ -91,6 +91,7 @@ class ParsedDoc:
     flags: list[DocFlag] = field(default_factory=list)
     cit_spans: list[DocCitSpan] = field(default_factory=list)
     region_marks: list[tuple[str, int]] = field(default_factory=list)
+    format_version: str | None = None    # from the metadata block, where there is one
 
 
 def _split_region_marks(text: str) -> tuple[str, list[tuple[str, int]]]:
@@ -124,8 +125,9 @@ def parse_prepared(text: str) -> ParsedDoc:
     # The §4.1 metadata block is declaration, not text: dropping it here keeps
     # a snippet search from ever matching a field name, and keeps every offset
     # below counted from the document's first word.
-    from scriptor.reflow.regions import strip_metadata_block
+    from scriptor.reflow.regions import read_metadata_block, strip_metadata_block
 
+    version = (read_metadata_block(text) or {}).get("format_version") or None
     text = strip_metadata_block(text)
     text, region_marks = _split_region_marks(text)
     # Split off the definition block: definitions are collected at the
@@ -154,7 +156,7 @@ def parse_prepared(text: str) -> ParsedDoc:
     ]
     page_marks = [(m.group(1), m.start()) for m in PAGE_MARKER_RE.finditer(body)]
     return ParsedDoc(body, page_marks, footnotes, flags, cits,
-                     [(n, o) for n, o in region_marks if o <= len(body)])
+                     [(n, o) for n, o in region_marks if o <= len(body)], version)
 
 
 def _preceding(marks: list[tuple[str, int]], offset: int, *,
@@ -266,7 +268,7 @@ def find_snippet(haystack: str, needle: str) -> tuple[int, int] | None:
 # and the hashes of a heading -- a production that levels a heading differently
 # changes them and no word. Measured: the first P-M2 run lost five of eighty
 # matches to '#' against '####' alone.
-_MARK_RE = re.compile(r"\[\^\d+\]|\[p\. [^\]\n]+\](?:\{#[^}\n]*\})?|\\(?=[*_])"
+_MARK_RE = re.compile(r"\[\^\d+\]|\[p\. [^\]\n]+\](?:\{#[^}\n]*\})?|\\(?=[*_#])"
                       r"|(?m:^#{1,6}[ \t]+)")
 
 
@@ -291,9 +293,22 @@ def blind(text: str) -> tuple[str, list[int]]:
 # why a deeper level is written with six and its true depth travels in the
 # structure sidecar (Briefing §8.3).
 HEADING_LINE_RE = re.compile(r"^(#{1,6})[ \t]+(\S[^\n]*?)[ \t]*$", re.MULTILINE)
-# A heading that opens a page stands *before* that page's marker, so a run of
-# headings in front of a marker belongs to the page the marker names.
+# Before 0.7.0 a heading that opened a page stood *before* that page's marker,
+# so a run of headings in front of a marker belonged to the page the marker
+# names (spec §4.2). Since 0.7.0 the marker stands in front of the heading,
+# and a marker after a heading means the heading closed the page before.
 _OPENS_PAGE_RE = re.compile(r"\s*(?:#{1,6}[ \t][^\n]*\n\s*)*\[p\. ([^\]]+)\]")
+_MARKER_BEFORE_HEADING = (0, 7, 0)
+
+
+def marker_follows_heading(version: str | None) -> bool:
+    """Whether a document of ``version`` sets a page's marker behind the
+    heading that opens the page -- every document before 0.7.0, and one that
+    does not say which version it follows."""
+    try:
+        return tuple(int(x) for x in (version or "").split(".")[:3]) < _MARKER_BEFORE_HEADING
+    except ValueError:
+        return True
 
 
 @dataclass(frozen=True)
@@ -315,8 +330,9 @@ def master_headings(doc: ParsedDoc) -> list[MasterHeading]:
     really is.
     """
     out: list[MasterHeading] = []
+    look_ahead = marker_follows_heading(doc.format_version)
     for m in HEADING_LINE_RE.finditer(doc.body):
-        opens = _OPENS_PAGE_RE.match(doc.body, m.end())
+        opens = _OPENS_PAGE_RE.match(doc.body, m.end()) if look_ahead else None
         page = opens.group(1) if opens else page_at(doc, m.start())
         out.append(MasterHeading(marks=len(m.group(1)), text=m.group(2), page=page,
                                  region=region_at(doc, m.start()),

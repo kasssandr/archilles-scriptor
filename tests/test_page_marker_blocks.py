@@ -103,6 +103,17 @@ def test_notes_waiting_for_text_do_not_hang_on_a_marker_block():
     assert list(fns[1].values()) == ["Eine Note ohne Anker."]
 
 
+def test_a_paragraph_opening_with_a_hash_is_escaped_not_a_heading():
+    # Wolf's contents: the text itself opens with "#". Behind a marker on the
+    # same line it never read as a heading; on a line of its own it would.
+    from scriptor.reflow.core import render_book
+
+    out, _audit = render_book([_page("16", ["# 9 Zur Kontroverse ... 407 # 10 Ein Kampf ... 417"])],
+                              threshold=10, fmt="md")
+    assert "[p. 16]\n\n\\# 9 Zur Kontroverse" in out
+    assert "\n# 9" not in out
+
+
 def test_the_page_in_force_reaches_paragraphs_without_a_marker_of_their_own():
     paras = ["[p. 1]", "Erster Absatz.", "Zweiter Absatz [p. 2] mit Umbruch.",
              "Dritter Absatz.", "[p. 3]", "Vierter Absatz."]

@@ -1526,7 +1526,16 @@ def format_paragraph_md(
         if depths is not None:
             depths.append((level, new_para))
         return ("#" * min(level, MAX_MARKDOWN_DEPTH)) + " " + new_para
+    if _LEADING_HASH.match(new_para):
+        # Text that opens with a hash is not a heading (spec §4.5). It used to
+        # hide behind the page marker opening its paragraph; since the marker
+        # stands as a block of its own (§4.2), it would read as one (Wolf's
+        # contents, "# 9** Zur Kontroverse ...").
+        return "\\" + new_para
     return new_para
+
+
+_LEADING_HASH = re.compile(r"#{1,6}(?:[ \t]|$)")
 
 
 def render_main(
