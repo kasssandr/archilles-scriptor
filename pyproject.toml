@@ -18,12 +18,17 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]
+# scriptor typeset: the PDF set page for page
+pdf = ["typst>=0.15", "pypdf>=5.0"]
 
 [project.scripts]
 scriptor = "scriptor.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"scriptor.typeset" = ["*.typ"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

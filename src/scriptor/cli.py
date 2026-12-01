@@ -150,6 +150,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="report what would be written without touching the master",
     )
 
+    ts = sub.add_parser(
+        "typeset",
+        help="prepared Markdown -> PDF set page for page, the source's page numbers kept "
+             "(needs the optional dependencies typst and pypdf)",
+    )
+    ts.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
+    ts.add_argument("--out", type=Path, default=None,
+                    help="output PDF (default: <src stem>.<profile>.pdf in the current directory)")
+    ts.add_argument("--profile", choices=("reference", "tablet"), default="reference",
+                    help="reference: one page per source page, 50a/50b where one is not enough; "
+                         "tablet: two pages per source page, a left and b right")
+    ts.add_argument("--size", type=float, default=None,
+                    help="type size in pt for the whole volume (default: fitted, see --help of the module)")
+    ts.add_argument("--lang", default=None,
+                    help="language for hyphenation (default: what the text speaks)")
+    ts.add_argument("--no-title-page", action="store_true",
+                    help="leave out the title page with its provenance note")
+
     ln = sub.add_parser(
         "learn",
         help="decision sidecars -> OCR profile (which glyph a corrected corpus calls which digit)",
@@ -316,6 +334,10 @@ def _dispatch(args, parser) -> int:
         print(f"Briefing: {briefing_path}", file=sys.stderr)
     elif args.cmd == "headings":
         pipeline.headings(args.src, dry_run=args.dry_run)
+    elif args.cmd == "typeset":
+        from scriptor import typeset
+        return typeset.main(args.src, args.out, args.profile, args.size,
+                            not args.no_title_page, args.lang)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)
