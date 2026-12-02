@@ -72,6 +72,19 @@ def test_with_a_sidecar_a_marker_it_does_not_know_stays_text(tmp_path):
     assert "[p. 73, ed. Buber]" in _text(_body(m)[1]["runs"])
 
 
+def test_a_quote_of_several_lines_is_verse_with_stanzas_and_a_source(tmp_path):
+    body = ("[p. 1]\n\n>Erste Zeile,\n>zweite Zeile.\n>\n>Neue Strophe.\n>>Ps 1,1\n\n"
+            ">Ein Prosazitat in einer Zeile.\n")
+    blocks = _body(document_model(_master(tmp_path, body)))
+    verse = [b for b in blocks if b["t"] == "quote" and b.get("verse")]
+    assert [_text(b["runs"]) for b in verse] == ["Erste Zeile,", "zweite Zeile.", "Neue Strophe."]
+    assert [b["gap"] for b in verse] == ["first", "", "stanza"]
+    source = next(b for b in blocks if b["t"] == "source")
+    assert _text(source["runs"]) == "Ps 1,1" and source["end"] is True
+    prose = [b for b in blocks if b["t"] == "quote" and not b.get("verse")]
+    assert [_text(b["runs"]) for b in prose] == ["Ein Prosazitat in einer Zeile."]
+
+
 def test_a_pipe_table_is_a_table(tmp_path):
     m = document_model(_master(tmp_path, "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n"))
     table = _body(m)[0]
@@ -363,9 +376,9 @@ def test_an_image_not_found_is_named_and_left_out(tmp_path):
 
 def test_a_hard_line_break_keeps_the_verse_lines(tmp_path):
     m = document_model(_master(tmp_path, "[p. 1]\n\n> Erste Zeile,  \n> zweite Zeile\\\n> dritte.\n"))
-    quote = _body(m)[1]
-    assert [r["t"] for r in quote["runs"]] == ["text", "br", "text", "br", "text"]
-    assert _text(quote["runs"]) == "Erste Zeile,zweite Zeiledritte."
+    verse = [b for b in _body(m) if b["t"] == "quote"]
+    assert all(b["verse"] for b in verse)
+    assert [_text(b["runs"]) for b in verse] == ["Erste Zeile,", "zweite Zeile", "dritte."]
 
 
 def test_a_title_image_is_set_as_page_i_and_the_text_begins_on_its_verso(tmp_path):

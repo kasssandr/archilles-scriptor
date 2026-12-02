@@ -309,11 +309,35 @@ def _block(inline: _Inline, text: str, region: str) -> list[dict]:
                 out.append(b)
         return out
     if all(QUOTE_RE.match(ln) for ln in lines):
-        out = []
-        for b in _paragraph(inline, [QUOTE_RE.match(ln).group(1) for ln in lines], False):
-            out.append({**b, "t": "quote"} if b["t"] == "para" else b)
-        return out
+        return _quote(inline, [QUOTE_RE.match(ln).group(1) for ln in lines])
     return _paragraph(inline, lines, keep_lines=region == "front-matter")
+
+
+def _quote(inline: _Inline, lines: list[str]) -> list[dict]:
+    """A block quote. A quote of several `>` lines is verse: its lines stay
+    lines, an empty `>` line parts the stanzas, and a nested `>>` line is the
+    source, set flush right under the lines above it. A quote of one line is
+    prose and fills its lines like a paragraph."""
+    if len(lines) == 1:
+        return [{**b, "t": "quote"} if b["t"] == "para" else b for b in _paragraph(inline, lines, False)]
+    out: list[dict] = []
+    gap = first = True
+    for ln in lines:
+        if src := QUOTE_RE.match(ln):
+            out.append({"t": "source", "runs": _trim(inline.runs(src.group(1).strip()))})
+        elif not ln.strip():
+            gap = True
+        else:
+            for b in _paragraph(inline, [ln], False):
+                if b["t"] == "para":
+                    b = {"t": "quote", "verse": True, "runs": b["runs"],
+                         "gap": "stanza" if gap and not first else ("first" if first else "")}
+                    gap = first = False
+                out.append(b)
+    last = next((b for b in reversed(out) if b["t"] in ("quote", "source")), None)
+    if last:
+        last["end"] = True
+    return out
 
 
 def _pull_pages_before_headings(blocks: list[dict]) -> list[dict]:

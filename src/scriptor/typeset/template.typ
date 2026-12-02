@@ -207,8 +207,22 @@
     } else if b.t == "item" {
       pad(left: b.level * 1.2em,
           par(first-line-indent: 0pt, hanging-indent: 1em, justify: false, runs(b.runs)))
+    } else if b.t == "quote" and b.at("verse", default: false) {
+      // Verse: one line a paragraph, a long one runs on with a hanging indent;
+      // the lines sit close, a stanza keeps a little air above it.
+      let gap = b.at("gap", default: "")
+      block(above: if gap == "first" { 0.9em } else if gap == "stanza" { prof.leading * 1em + 0.5em }
+                   else { prof.leading * 1em },
+        below: if b.at("end", default: false) { 0.9em } else { prof.leading * 1em },
+        pad(left: 1.5em, right: 1em, text(size: 0.93em,
+          par(first-line-indent: 0pt, hanging-indent: 1.2em, justify: false, runs(b.runs)))))
     } else if b.t == "quote" {
       pad(left: 1.5em, right: 1em, text(size: 0.93em, par(first-line-indent: 0pt, runs(b.runs))))
+    } else if b.t == "source" {
+      // The source of verse, flush right; a pad would shrink to the text.
+      block(above: prof.leading * 1em, below: if b.at("end", default: false) { 0.9em } else { prof.leading * 1em },
+        width: 100%, inset: (right: 1em),
+        align(right, text(size: 0.93em, runs(b.runs))))
     } else if b.t == "table" {
       set par(first-line-indent: 0pt, justify: false)
       // One level only: a cell is itself a list of runs, which flatten() would
