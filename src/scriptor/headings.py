@@ -56,6 +56,9 @@ _ENTRY_RE = re.compile(
 _HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(\S.*)$")
 # A page marker, anchored or not, at the head of a piece of text.
 _OPENING_MARKER_RE = re.compile(r"^(\[p\. [^\]]+\](?:\{#[^}]*\})?)[ \t]*")
+# …and one at the tail, with nothing after it but blanks: the page it names
+# opens with whatever follows.
+_TRAILING_MARKER_RE = re.compile(r"(\[p\. [^\]]+\](?:\{#[^}]*\})?)[ \t]*$")
 # Lines that are declaration or apparatus rather than the volume's text: a
 # region marker (§4.4) and a footnote definition (§4.3). No heading goes in.
 _DECLARATION_RE = re.compile(r"^\[region:\s*[a-z-]+\]\s*$|^\[\^\d+\]:")
@@ -387,39 +390,35 @@ def _apply(body: str, writes: list[_Write]) -> str:
     """The body with a ``#`` line written at each place, and nothing else.
 
     A heading is a line, so the text around it is broken where it has to be
-    and nowhere else. Where the heading opens a page, the page marker moves
-    behind it: spec §4.2 has a page's first heading standing in front of the
-    marker, which is how every consumer reads which page it is on. Where a
-    second heading follows with nothing between, the marker waits behind that
-    one too -- otherwise it would stand alone between the two.
+    and nowhere else. Where the heading opens a page -- nothing stands between
+    the page marker and the title -- the marker becomes a block of its own in
+    front of the heading (spec §4.2), whether it opened a paragraph or stood
+    at the end of the one before. A marker that stands behind a heading in a
+    master written before 0.7.0 is left where it is: nothing here moves text
+    that is not in the way of a heading.
     """
     out: list[str] = []
     at = 0
-    pending = ""
     for w in sorted(writes, key=lambda w: w.start):
         if w.start < at:
             continue
         before = body[at:w.start]
-        head, sep, tail = before.rpartition("\n\n")
-        marker = ""
-        if tail and _OPENING_MARKER_RE.fullmatch(tail):
-            # Nothing stands between the marker and the heading, so the
-            # heading opens that page: it goes in front of the marker.
-            marker = _OPENING_MARKER_RE.fullmatch(tail).group(1) + " "
-            before = head + sep
+        marker = _TRAILING_MARKER_RE.search(before)
+        if marker:
+            before = before[:marker.start()]
         if before.strip():
-            out.append(pending + before.rstrip(" \t"))
-            pending = ""
+            out.append(before.rstrip(" \t"))
+        if marker:
+            out.append(f"\n\n{marker.group(1)}")
         hashes = "#" * min(w.depth, MAX_MARKDOWN_DEPTH)
         # A title that broke across a paragraph becomes one line again: that
         # is the break the print made, and a heading is a line.
         title = " ".join(body[w.start:w.end].split())
         out.append(f"\n\n{hashes} {title}\n\n")
-        pending = pending or marker
         at = w.end
         while at < len(body) and body[at] in " \t":
             at += 1
-    out.append(pending + body[at:])
+    out.append(body[at:])
     return re.sub(r"\n{3,}", "\n\n", "".join(out))
 
 

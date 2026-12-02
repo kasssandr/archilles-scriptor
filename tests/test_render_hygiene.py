@@ -15,6 +15,13 @@ characters themselves stay verbatim (no transliteration guessing).
 from scriptor.reflow.core import Page, format_paragraph_md, reconstruct_body
 
 
+def _prose(paras):
+    """The paragraphs with text; the page's opening marker is a block of its
+    own (spec §4.2) and says nothing about where a paragraph ends."""
+    assert paras[0].startswith("[p. ") and paras[0].endswith("]")
+    return paras[1:]
+
+
 def test_a_trailing_marker_does_not_hide_the_paragraph_end():
     page = Page(num=36, body_lines=[
         "so here the intact forces of Austrasia, the vassals of the",
@@ -23,6 +30,7 @@ def test_a_trailing_marker_does_not_hide_the_paragraph_end():
         "the fortress, and their status thereafter, have long been obscure.",
     ], footnotes={1: "H. Pirenne, Mohammed and Charlemagne, p. 157."})
     paras, _fns, _occs, _levels = reconstruct_body([page], threshold=40)
+    paras = _prose(paras)
     assert len(paras) == 2
     assert paras[0].endswith("[1]")
     assert paras[1].startswith("The role of the inhabitants")
@@ -36,6 +44,7 @@ def test_two_trailing_markers_are_also_transparent():
         "and their part in the life of the town is beyond any doubt.",
     ], footnotes={4: "eins", 5: "zwei"})
     paras, _fns, _occs, _levels = reconstruct_body([page], threshold=40)
+    paras = _prose(paras)
     assert len(paras) == 2
 
 
@@ -50,6 +59,7 @@ def test_a_raised_marker_behind_a_year_does_not_hide_the_paragraph_end():
         "around the year 1200 and wrote nothing after it.",
     ], footnotes={7: "eins"})
     paras, _fns, _occs, _levels = reconstruct_body([page], threshold=40)
+    paras = _prose(paras)
     assert len(paras) == 2
 
 

@@ -1,12 +1,16 @@
 ---
-format_version: 0.6.0
+format_version: 0.7.0
 chunking_strategy: scientific
 pagination: bottom edge, 100% of pages attested
 ---
 
-[p. 1] Der erste Absatz nennt eine Quelle [^1] und laeuft mit einem getrennten Wort weiter bis zum Satzende.
+[p. 1]
 
-[p. 2] Der zweite Absatz steht auf der Folgeseite und verweist nicht zurueck. [^2]
+Der erste Absatz nennt eine Quelle [^1] und laeuft mit einem getrennten Wort weiter bis zum Satzende.
+
+[p. 2]
+
+Der zweite Absatz steht auf der Folgeseite und verweist nicht zurueck. [^2]
 
 [^1]: Erste Fussnote, gehoert zu Marker eins.
 

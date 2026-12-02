@@ -46,9 +46,11 @@ def test_a_numbered_paragraph_that_runs_on_is_no_heading():
         "15. Viris enim reverentissimis, clericis diversis ordinibus eidem sacro-",
         "sanctae Romanae ecclesiae servientibus illud culmen habere sancimus.",
     ])], threshold=70)
-    assert levels == [0, 0]
-    assert paras[0].startswith("[p. 130] 4. Nam sapiens retro semper deus edidit")
-    assert paras[1].startswith("15. Viris enim reverentissimis, clericis diversis "
+    # The page's marker is a block of its own in front of the text (§4.2).
+    assert levels == [0, 0, 0]
+    assert paras[0] == "[p. 130]"
+    assert paras[1].startswith("4. Nam sapiens retro semper deus edidit")
+    assert paras[2].startswith("15. Viris enim reverentissimis, clericis diversis "
                                "ordinibus eidem sacrosanctae")
 
 
@@ -61,7 +63,7 @@ def test_a_subsection_title_wrapped_onto_two_lines_stays_a_heading():
         "",
         "El primer caso es el de la obra temprana.",
     ])], threshold=40)
-    assert levels[0] == 3
+    assert levels[:2] == [0, 3]        # the page's marker block, then the heading
 
 
 def test_a_numbered_heading_is_still_a_heading():
@@ -69,7 +71,7 @@ def test_a_numbered_heading_is_still_a_heading():
         "3.4. Probleme um Welf VI.",
         "Die Frage nach dem Erbe stellte sich erst spät.",
     ])], threshold=40)
-    assert levels == [2, 0]
+    assert levels == [0, 2, 0]         # the page's marker block opens the page
 
 
 def _frag(text, x0, baseline, x1=None):

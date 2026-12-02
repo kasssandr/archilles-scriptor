@@ -1035,9 +1035,10 @@ def reconstruct_body(
     pending_hyphen = False                     # previous chunk ends on a line-break hyphen
     short_lines_only = False                   # every line of the running paragraph was short
     pending_page_marker: str | None = None     # [p. NN] not yet inserted
+    last_text_para: int | None = None          # index of the last paragraph with text
 
     def end_paragraph(level: int = 0):
-        nonlocal cur_chunks, cur_fn, cur_occ, occ_index, pending_hyphen
+        nonlocal cur_chunks, cur_fn, cur_occ, occ_index, pending_hyphen, last_text_para
         text = "".join(cur_chunks).strip()
         text = re.sub(r"[ \t]+", " ", text)
         if text:
@@ -1045,6 +1046,7 @@ def reconstruct_body(
             para_footnotes.append(cur_fn)
             para_occurrences.append(cur_occ)
             para_levels.append(level)
+            last_text_para = len(paragraphs) - 1
             cur_fn = {}
         # A paragraph with no text is not emitted, so the notes parked on it
         # have not been placed yet: they wait for the next paragraph that is.
@@ -1069,6 +1071,35 @@ def reconstruct_body(
         cur_chunks.append(pending_page_marker)
         pending_page_marker = None
 
+    def place_marker_block():
+        """Set the pending page marker as a block of its own (spec §4.2).
+
+        A page that turns between two blocks -- paragraphs, a heading and its
+        text -- has its marker on a line of its own, in front of the block
+        that opens the page. Glued to that block, it stood behind a heading
+        that opened the page, and every consumer had to know that the marker
+        after a heading addresses the heading too.
+
+        Notes still parked here come from a page before this one that had no
+        text of its own (a page of nothing but notes). The block takes them:
+        their synthetic anchors belong immediately before this marker (spec
+        §4.3, rule 2), which is where they stood when the marker opened the
+        next paragraph. Waiting for that paragraph instead put them behind
+        the marker, on the wrong page, after the anchors of the new one.
+        """
+        nonlocal pending_page_marker, cur_fn
+        if pending_page_marker is None:
+            return
+        # Only notes of earlier pages: this page's markers are registered
+        # before its first word is set, and they stay with its text.
+        parked = {k: v for k, v in cur_fn.items() if k[0] < page_pos}
+        paragraphs.append(pending_page_marker)
+        para_footnotes.append(parked)
+        para_occurrences.append({})
+        para_levels.append(0)
+        cur_fn = {k: v for k, v in cur_fn.items() if k not in parked}
+        pending_page_marker = None
+
     def append_word_segment(seg: str):
         """Append with correct handling of a line-break hyphen and any
         pending page marker."""
@@ -1086,9 +1117,11 @@ def reconstruct_body(
             if rest:
                 cur_chunks.append(" " + rest)
         else:
-            flush_page_marker()
             if cur_chunks:
+                flush_page_marker()
                 cur_chunks.append(" ")
+            else:
+                place_marker_block()
             cur_chunks.append(seg)
 
     # The page position within this reconstruction, not Page.index: the key only
@@ -1110,18 +1143,16 @@ def reconstruct_body(
             pending_page_marker = f"[p. {p.label}]"
 
         # A confirmed chapter start: close whatever paragraph is running and
-        # set the title as its own heading block. The page marker is not
-        # pulled into the heading — it stays noted for the following text.
-        # Where the heading stands in the body it is rendered from there, with
-        # the depth the placement gave it; naming it here as well would print
-        # it twice.
+        # set the title as its own heading block. The heading opens the page,
+        # so the page marker stands in front of it, on a line of its own --
+        # never pulled into the heading line. Where the heading stands in the
+        # body it is rendered from there, with the depth the placement gave
+        # it; naming it here as well would print it twice.
         if p.heading and not p.heading_in_body:
             end_paragraph()
-            saved_marker = pending_page_marker
-            pending_page_marker = None
+            place_marker_block()
             cur_chunks.append(p.heading)
             end_paragraph(level=1)
-            pending_page_marker = saved_marker
 
         seen_this_page: set[int] = set()
         paragraphs_before_page = len(paragraphs)
@@ -1159,19 +1190,18 @@ def reconstruct_body(
 
             # Numbered heading at the start of a paragraph (only if no word is
             # still open and no paragraph is running) -> its own block.
-            # A pending page marker is NOT pulled into the heading, but stays
-            # noted for the following paragraph.
+            # A marker still pending means no word of this page stands yet:
+            # the heading opens the page, and the marker goes in front of it
+            # as a block of its own, never into the heading line.
             if not cur_chunks and not pending_hyphen:
                 lvl = _level_of(stripped, marked, placed)
                 if (lvl == 1 and placed is None and not marked and i + 1 < n
                         and _runs_on(stripped, read_mark(p.body_lines[i + 1])[0])):
                     lvl = 0
                 if lvl > 0:
-                    saved_marker = pending_page_marker
-                    pending_page_marker = None
+                    place_marker_block()
                     cur_chunks.append(stripped)
                     end_paragraph(level=lvl)
-                    pending_page_marker = saved_marker
                     continue
 
             # Line-break hyphen at the end? (only if the next line does NOT
@@ -1252,8 +1282,10 @@ def reconstruct_body(
             audit[p.label if p.label is not None else f"phys. {p.index}"] = unclaimed
             if cur_chunks:
                 target = cur_fn
-            elif len(paragraphs) > paragraphs_before_page:
-                target = para_footnotes[-1]
+            elif last_text_para is not None and last_text_para >= paragraphs_before_page:
+                # The last paragraph with text closed on this page; a marker
+                # block standing after it is not a paragraph a note hangs on.
+                target = para_footnotes[last_text_para]
             else:
                 # Page contains only footnote definitions without its own body
                 # (or the body only continues an already-closed paragraph
@@ -1314,17 +1346,18 @@ def apply_decisions(
 
     A decision that no longer matches a candidate is reported, never guessed.
     """
-    from scriptor.reflow.confidence import analyse_paragraph
+    from scriptor.reflow.confidence import analyse_paragraph, pages_in_force
 
     new_paragraphs = list(paragraphs)
     new_occurrences = list(para_occurrences)
+    opening = pages_in_force(paragraphs)
 
     for i, (para, fns, occs) in enumerate(zip(paragraphs, para_footnotes, para_occurrences)):
         local = _local_view(fns)
         claimed = set(occs.values())
         replacements: list[tuple[tuple[int, int], int, FnKey]] = []
 
-        for a in analyse_paragraph(para, local, evidence=evidence):
+        for a in analyse_paragraph(para, local, evidence=evidence, page=opening[i]):
             ref = (a.page, a.fn_num)
             index = decisions.accepted.get(ref)
             if index is None:
@@ -1490,8 +1523,9 @@ def format_paragraph_md(
 
     new_para = _COMBINED_MARKER_RE.sub(repl, para)
     # The sentinel carries a leading space; collapse the doubling where the
-    # insertion point already had one, and trim the end-of-paragraph case.
-    new_para = re.sub(r" {2,}", " ", new_para).rstrip()
+    # insertion point already had one, and trim the cases at either end (a
+    # synthetic anchor in front of the marker block opening a page).
+    new_para = re.sub(r" {2,}", " ", new_para).strip()
 
     if level > 0:
         # Six is all Markdown has, and a volume may divide deeper (Bauer prints
@@ -1500,7 +1534,16 @@ def format_paragraph_md(
         if depths is not None:
             depths.append((level, new_para))
         return ("#" * min(level, MAX_MARKDOWN_DEPTH)) + " " + new_para
+    if _LEADING_HASH.match(new_para):
+        # Text that opens with a hash is not a heading (spec §4.5). It used to
+        # hide behind the page marker opening its paragraph; since the marker
+        # stands as a block of its own (§4.2), it would read as one (Wolf's
+        # contents, "# 9** Zur Kontroverse ...").
+        return "\\" + new_para
     return new_para
+
+
+_LEADING_HASH = re.compile(r"#{1,6}(?:[ \t]|$)")
 
 
 def render_main(
@@ -1525,8 +1568,11 @@ def render_main(
         # both pages print the same number, the views merge — the layer then simply
         # sees the number as present and does not flag it. Under-flagging, not
         # corruption: the texts themselves stay distinct in ``fns``.
+        from scriptor.reflow.confidence import pages_in_force
+
         paras = [
-            annotator.annotate(p, _local_view(f), evidence) for p, f in zip(paras, fns)
+            annotator.annotate(p, _local_view(f), evidence, page)
+            for p, f, page in zip(paras, fns, pages_in_force(paras))
         ]
     if fmt == "md":
         # Printed label -> page position, aligned with the FnKey page component
@@ -1553,7 +1599,9 @@ def render_frontmatter(pages: list[Page]) -> list[str]:
     for p in pages:
         if not p.body_lines:
             continue
-        marker = f"[p. {p.label}]\n" if p.label is not None else ""
+        # The marker is a block of its own (spec §4.2): on the line above
+        # the page's lines it would be the first line of their paragraph.
+        marker = f"[p. {p.label}]\n\n" if p.label is not None else ""
         blocks.append(marker + "\n".join(p.body_lines).rstrip())
     return blocks
 
@@ -2679,6 +2727,7 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
     # master cannot say: the true depth of a heading past the sixth level.
     # Computed once and held: both renders declare the same division.
     from scriptor.document import structure_of_master
+    from scriptor.reflow.regions import FORMAT_VERSION
     from scriptor.structure import Witness, describe as describe_structure
     from scriptor.reflow.outline import fold
 
@@ -2696,7 +2745,7 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
     def structure_line(body: str, depths: list[tuple[int, str]]) -> str:
         if "structure" not in held:
             held["structure"] = structure_of_master(
-                body, depths, sources.table,
+                body, depths, sources.table, format_version=FORMAT_VERSION,
                 region_of=region_of_heading,
                 witness_of=lambda node: heading_witness(witnesses, node),
                 unplaced=[{"text": w.text, "page": w.page}

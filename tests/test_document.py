@@ -448,7 +448,38 @@ def test_a_wording_stops_at_the_page_it_stands_on(tmp_path):
 
 # the section a position stands in ----------------------------------------
 
-SECTION_BODY = """[p. 1] Vor dem Kapitel.
+SECTION_BODY = """[p. 1]
+
+Vor dem Kapitel.
+
+[p. 2]
+
+# I. Das Kapitel
+
+Der erste Satz des Kapitels, lang genug für eine Adresse auf dieser Seite.
+
+[p. 3]
+
+###### *Ein tiefer Titel*
+
+Der Text des tiefen Abschnitts, ebenfalls lang genug für eine Adresse.
+
+[p. 4]
+
+###### Ein Unterabschnitt
+
+Und weiter im Text, auch hier mit genügend Wörtern für eine Adresse.
+
+[p. 5]
+
+###### Der nächste Titel
+
+Das Ende des Masters, mit hinreichend vielen Wörtern für eine Adresse.
+"""
+
+# The same volume as a master written before 0.7.0: a heading that opens a
+# page stands in front of that page's marker (spec §4.2).
+SECTION_BODY_06 = """[p. 1] Vor dem Kapitel.
 
 # I. Das Kapitel
 
@@ -497,6 +528,22 @@ def test_the_last_section_reaches_to_the_end_of_the_master(tmp_path):
                  structure=SECTION_DEPTHS)
     span = b.section_span("5", "Der nächste Titel")
     assert span[1] == len(b.doc.body)
+
+
+def test_a_master_before_0_7_puts_a_heading_on_the_page_of_the_marker_behind_it(tmp_path):
+    master = _bundle(tmp_path, body=SECTION_BODY_06, sidecar=_sidecar(SECTION_PAGES))
+    text = master.read_text(encoding="utf-8").replace("format_version: 0.7.0",
+                                                      "format_version: 0.6.0")
+    master.write_text(text, encoding="utf-8")
+    b = load_bundle(master)
+    assert [h.page for h in b.headings] == ["2", "3", "4", "5"]
+
+
+def test_since_0_7_a_marker_behind_a_heading_is_the_next_page(tmp_path):
+    # A heading printed at the foot of page 1, its text on page 2.
+    b = _address(tmp_path, body="[p. 1]\n\nText.\n\n# Am Fuß der Seite\n\n[p. 2]\n\nWeiter.\n",
+                 pages=SECTION_PAGES)
+    assert [h.page for h in b.headings] == ["1"]
 
 
 def test_node_at_names_the_heading_a_position_stands_under(tmp_path):
