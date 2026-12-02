@@ -179,6 +179,17 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--marks", choices=("inline", "margin"), default="inline",
                     help="with --flow, where the source's page numbers stand: inline in "
                          "brackets, or in the outer margin with a stroke in the text")
+    ep = sub.add_parser(
+        "epub",
+        help="prepared Markdown -> EPUB 3 that flows and keeps the source's pages "
+             "(page list, numbers in brackets) and notes as pop-ups with their printed numbers",
+    )
+    ep.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
+    ep.add_argument("--out", type=Path, default=None,
+                    help="output EPUB (default: <src stem>.epub in the current directory)")
+    ep.add_argument("--lang", default=None,
+                    help="language of the book (default: what the text speaks)")
+
     ts.add_argument("--check", action="store_true",
                     help="accept the PDF by PdfCraft's accessibility check (pdfcraft-cli on the "
                          "PATH or in PDFCRAFT_CLI); exit 1 if it fails")
@@ -355,6 +366,9 @@ def _dispatch(args, parser) -> int:
                             not args.no_title_page, args.lang, flow=args.flow,
                             marks=args.marks, check=args.check,
                             source_pages=args.source_pages)
+    elif args.cmd == "epub":
+        from scriptor.typeset import epub
+        return epub.main(args.src, args.out, args.lang)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)
