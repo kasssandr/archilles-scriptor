@@ -101,7 +101,10 @@ _VOCABULARY: dict[str, dict[str, tuple[str, ...] | _NotAttested]] = {
         "en": (
             r"(?:select(?:ed)?\s+|primary\s+|secondary\s+|general\s+)?bibliography",
             r"works cited", r"list of works", r"references",
-            r"(?:list of |primary |printed )?sources",
+            # The Oxford Handbooks divide every essay's Works Cited into
+            # "Ancient Sources" and "Modern Sources"; unnamed, the second
+            # heading ended the bibliography it stands in.
+            r"(?:list of |primary |secondary |printed |ancient |modern )?sources",
         ),
         "fr": (
             r"bibliographie(?: s[ée]lective| g[ée]n[ée]rale)?",
@@ -622,15 +625,33 @@ def region_of_heading(line: str) -> str | None:
     heading — the region word with a qualifier or complement.
     """
     stripped = line.strip()
-    region = _region_of_whole_line(stripped)
-    if region is not None:
-        return region
     bare = _ORNAMENT.sub("", " ".join(stripped.split()))
-    if bare != stripped:
+    region = _region_of_whole_line(stripped)
+    if region is None and bare != stripped:
         region = _region_of_whole_line(bare)
-        if region is not None:
-            return region
-    return _region_of_titled(bare)
+    if region is None:
+        region = _region_of_titled(bare)
+    if region == "appendix":
+        return _what_the_appendix_is(bare)
+    return region
+
+
+def _what_the_appendix_is(bare: str) -> str:
+    """The region an appendix names by its title, else ``appendix``.
+
+    The designator says where a section stands, its title what it is: Fried
+    sets the bibliography as "Appendix C: Bibliography" and the index of
+    persons as "Appendix D". Named by the designator alone, the bibliography
+    went into the index as running text, since an appendix is not apparatus.
+
+    Not ``lists``: "Appendix E: Plates" holds the plates themselves, and an
+    appendix of tables the tables, not a list of them.
+    """
+    m = _DESIGNATED_APPENDIX.match(bare)
+    if m is None:
+        return "appendix"
+    named = region_of_heading(bare[m.end():])
+    return named if named in APPARATUS and named != "lists" else "appendix"
 
 
 # Where a running head stops naming its section and starts describing it.
@@ -655,6 +676,26 @@ def region_of_running_head(head: str) -> str | None:
     if first and first != head.strip():
         return region_of_heading(first)
     return None
+
+
+def _head_opens_with(head: str, region: str) -> bool:
+    """Whether the running head opens with the name of ``region``.
+
+    A head carries its folio at the outer edge, on the recto behind the title
+    ("Literatur 589", "Bibliography 296"), and an OCR'd folio comes out as
+    whatever it likes ("Literatur B7"). Read whole, such a head names nothing
+    and counted as foreign: Hechberger's bibliography closed on every page
+    that carried one. Only used to keep a region running, never to open one.
+    """
+    words = head.split()
+    return any(region_of_heading(" ".join(words[:k])) == region
+               for k in range(len(words) - 1, 0, -1))
+
+
+# How many pages before an apparatus opens are searched for the heads of the
+# section it belongs to: a verso and a recto head, and one page where the OCR
+# lost one.
+_OWN_HEAD_LOOKBACK = 3
 
 
 def _heading_candidates(page) -> list[str]:
@@ -839,6 +880,18 @@ def assign_regions(
     named for one page only. The asymmetry of §4.4 is what licenses this —
     the risk it takes is a visible index, the risk it avoids is an invisible
     chapter.
+
+    The prose rule is suspended too where the apparatus opened on a heading
+    the outline confirmed. A false positive is what the rule guards against,
+    and a confirmed heading is not one; the next heading still ends the
+    region, so what it can claim is bounded by its own section. That is the
+    shape of a collective volume: every essay ends in its own *Works Cited*,
+    mid-volume, a few pages each, and the next essay opens with a heading.
+
+    A running head that stood over the section before the apparatus opened is
+    that section's head and does not count as foreign: an essay's title and
+    author run on over its bibliography. Only a head the section did not
+    carry closes it — the next essay's.
     """
     from scriptor.reflow.core import estimate_body_width, is_prose_page
 
@@ -853,6 +906,10 @@ def assign_regions(
     current = "main"
     prose_run: list = []
     in_tail = False
+    # The heads of the section the running apparatus belongs to, and whether
+    # it opened on a confirmed heading (see the docstring).
+    own_heads: set[str] = set()
+    confirmed = False
 
     def names_region(at: int) -> str | None:
         if not page_headers or not 0 <= at < len(page_headers) or not page_headers[at]:
@@ -871,6 +928,7 @@ def assign_regions(
         if by_head is not None:
             page.region = by_head
             current, prose_run = by_head, []
+            own_heads, confirmed = set(), False
             # Same test as for a region opened by a heading: whether the tail
             # rule applies is a question about where in the volume this page
             # sits, not about which signal named it. Pouderon's bibliography
@@ -914,6 +972,10 @@ def assign_regions(
             # a region that began in the body keeps being closable even once
             # it has run into the tail.
             in_tail = position >= tail_begins
+            own_heads = {h for h in (page_headers or [])[
+                max(0, position - _OWN_HEAD_LOOKBACK):position + 1] if h}
+            confirmed = (opened in APPARATUS and bool(page.heading)
+                         and region_of_heading(page.heading) == opened)
         elif (current == "preface" and position >= zone_end
               and names_region(position + 1) != "preface"
               and (names_region(position - 1) != "preface" or page.heading)):
@@ -945,6 +1007,7 @@ def assign_regions(
             if page.heading and region_of_heading(page.heading) is None:
                 current, prose_run = "main", []
             elif (head is not None and is_prose_page(page, width)
+                  and head not in own_heads and not _head_opens_with(head, current)
                   and not (names_region(position - 1) == current
                            and names_region(position + 1) is not None)):
                 # A running head that names something other than a region says
@@ -961,7 +1024,7 @@ def assign_regions(
                 # SILVESTRO E GIUDEI: IL TESTO" recto — and read as foreign,
                 # the title closed the appendix on every recto.
                 current, prose_run = "main", []
-            elif in_tail:
+            elif in_tail or confirmed:
                 prose_run = []
             elif is_prose_page(page, width):
                 prose_run.append(page)

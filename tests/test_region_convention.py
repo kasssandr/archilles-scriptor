@@ -558,6 +558,78 @@ def test_headless_tail_pages_still_hold_the_region():
     assert [p.region for p in pages[-5:]] == ["bibliography"] * 5
 
 
+def _essay(author, title, n, first_heading=None):
+    """n prose pages of one essay, heads alternating author (verso) and title (recto)."""
+    pages = [_prose() for _ in range(n)]
+    if first_heading:
+        pages[0].heading = first_heading
+    return pages, [author if i % 2 else title for i in range(n)]
+
+
+def test_an_essays_bibliography_runs_on_under_the_essays_own_heads():
+    """The Oxford Handbook of the Merovingian World: every essay ends in its
+    own Works Cited, mid-volume, under the same alternating heads as its text,
+    and its entries measure as prose. Read as foreign, the essay's own title
+    closed the bibliography on its second page, and three hundred thousand
+    characters of entries went into the index as running text."""
+    first, h1 = _essay("Gregory Halfond", "Corporate Solidarity", 10, "Corporate Solidarity")
+    first[-4].heading = "Works Cited"
+    second, h2 = _essay("Peregrine Horden", "Public Health", 30, "Public Health")
+    pages, heads = first + second, h1 + h2
+    assign_modes(pages)
+    assign_regions(pages, page_headers=heads)
+    assert [p.region for p in pages[6:10]] == ["bibliography"] * 4
+    assert [p.region for p in pages[10:]] == ["main"] * 30
+
+
+def test_a_subdivision_of_works_cited_does_not_end_it():
+    # The same handbook divides each Works Cited into Ancient and Modern Sources.
+    assert region_of_heading("Modern Sources") == "bibliography"
+    assert region_of_heading("Ancient Sources") == "bibliography"
+    first, h1 = _essay("Gregory Halfond", "Corporate Solidarity", 10, "Corporate Solidarity")
+    first[-4].heading = "Works Cited"
+    first[-2].heading = "Modern Sources"
+    second, h2 = _essay("Peregrine Horden", "Public Health", 30, "Public Health")
+    pages, heads = first + second, h1 + h2
+    assign_modes(pages)
+    assign_regions(pages, page_headers=heads)
+    assert [p.region for p in pages[6:10]] == ["bibliography"] * 4
+
+
+def test_an_unconfirmed_apparatus_line_mid_volume_still_closes_on_prose():
+    # Braunfels again, now under running heads: the line is not an outline
+    # heading, so nothing vouches for it and the prose rule stays in force.
+    first, h1 = _essay("Wolfgang Braunfels", "Karl der Große", 40)
+    first[20] = _entries("Abkürzungen:", "MGH = Monumenta Germaniae Historica")
+    assign_modes(first)
+    assign_regions(first, page_headers=h1)
+    assert [p.region for p in first[23:]] == ["main"] * 17
+
+
+def test_an_appendix_titled_as_apparatus_is_that_apparatus():
+    # Fried, Donation: "Appendix C: Bibliography", "Appendix D: Index of …".
+    assert region_of_heading("Appendix C: Bibliography") == "bibliography"
+    assert region_of_heading("Appendix D: Index of Ancient and Medieval Persons") == "index"
+    assert region_of_heading("Anhang 1: Quellen- und Literaturverzeichnis") == "bibliography"
+    # The plates themselves, a text, a bare designator: still appendices.
+    assert region_of_heading("Appendix E: Plates") == "appendix"
+    assert region_of_heading("Appendix 2: The Text of the Charter") == "appendix"
+    assert region_of_heading("APPENDIX") == "appendix"
+
+
+def test_a_head_that_opens_with_the_region_name_is_not_foreign():
+    """Hechberger: the head over the bibliography carries its folio, and OCR
+    reads the folio as it likes — "Literatur 589", "Literatur B7"."""
+    pages = [_prose() for _ in range(30)]
+    pages.append(_entries("Literatur", "Althoff, G., Verwandte, 1990"))
+    pages.extend(_prose() for _ in range(6))
+    heads = [None] * 30 + ["Literatur B7", "Literatur 589", "Literatur B7",
+                           "Literatur 591", "Literatur B7", "Literatur 593", "Literatur B7"]
+    assign_modes(pages)
+    assign_regions(pages, page_headers=heads)
+    assert [p.region for p in pages[30:]] == ["bibliography"] * 7
+
+
 # ── Vocabulary gaps found by measuring further volumes (2026-08-10) ──
 
 def test_french_index_with_an_adjective():
