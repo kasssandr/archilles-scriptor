@@ -166,6 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--source-pages", type=Path, default=None,
                     help="pagination sidecar saying which page of the source PDF carries which "
                          "label (default: the master's own); a translation names its original's")
+    ts.add_argument("--original", type=Path, default=None,
+                    help="with --profile synopse: the original's PDF, set in front of every page "
+                         "so that a viewer showing two pages shows original and translation side "
+                         "by side (one file, readable offline)")
     ts.add_argument("--size", type=float, default=None,
                     help="type size in pt for the whole volume (default: fitted, see --help of the module)")
     ts.add_argument("--lang", default=None,
@@ -365,7 +369,7 @@ def _dispatch(args, parser) -> int:
         return typeset.main(args.src, args.out, args.profile, args.size,
                             not args.no_title_page, args.lang, flow=args.flow,
                             marks=args.marks, check=args.check,
-                            source_pages=args.source_pages)
+                            source_pages=args.source_pages, original=args.original)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
         return epub.main(args.src, args.out, args.lang)
