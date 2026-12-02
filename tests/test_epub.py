@@ -54,6 +54,17 @@ def test_notes_are_pop_ups_with_their_printed_number_and_lead_back(tmp_path):
     assert 'id="fnref-1"' in body and 'href="#fnref-1" role="doc-backlink"' in body
 
 
+def test_a_cover_image_given_becomes_the_cover(tmp_path):
+    master = tmp_path / "Autor - Ein Buch.md"
+    master.write_text(HEAD + BODY, encoding="utf-8")
+    (tmp_path / "cover.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+    write_epub(master, tmp_path / "b.epub", cover=tmp_path / "cover.jpg")
+    z = zipfile.ZipFile(tmp_path / "b.epub")
+    opf = z.read("OEBPS/content.opf").decode("utf-8")
+    assert 'href="img/cover.jpg" media-type="image/jpeg" properties="cover-image"' in opf
+    assert z.read("OEBPS/img/cover.jpg") == b"\xff\xd8\xff\xd9"
+
+
 def test_verse_and_tables_keep_their_form(tmp_path):
     _, _, texts = _book(tmp_path)
     body = "".join(texts.values())
