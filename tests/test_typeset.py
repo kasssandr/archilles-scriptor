@@ -489,6 +489,34 @@ def test_without_the_checker_nothing_is_passed(monkeypatch, tmp_path):
 
 # synopse -------------------------------------------------------------------------------
 
+def test_the_synopse_with_its_original_is_one_file_of_spreads(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    original = tmp_path / "original.pdf"
+    w = pypdf.PdfWriter()
+    for _ in range(4):  # a cover, then the pages 1-3
+        w.add_blank_page(width=500, height=700)
+    w.write(str(original))
+    master = _master(tmp_path, "[p. 1]\n\nEins.\n\n[p. 2]\n\nZwei.\n\n[p. 3]\n\nDrei.\n",
+                     labels=["1", "2", "3"])
+    # The sidecar says the source's page 1 is the second page of its PDF.
+    pages = [{"pos": i + 2, "label": l, "source": "printed", "confidence": 1.0}
+             for i, l in enumerate(["1", "2", "3"])]
+    (tmp_path / "book.md.pagination.json").write_text(json.dumps(
+        {"version": 1, "profile": {}, "segments": [], "pages": pages, "rejected": []}), encoding="utf-8")
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "synopse", title_page=False, original=original)
+    reader = pypdf.PdfReader(str(out))
+    assert [reader.page_labels[i] for i in range(len(reader.pages))] == ["1", "1", "2", "2", "3", "3"]
+    widths = [float(p.mediabox.width) for p in reader.pages]
+    assert widths[0::2] == [500, 500, 500] and all(x != 500 for x in widths[1::2])
+    assert reader.page_layout == "/TwoPageLeft"
+    with pytest.raises(ValueError):
+        typeset(master, tmp_path / "x.pdf", "reference", original=original)
+
+
 def test_the_synopse_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")

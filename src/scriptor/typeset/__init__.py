@@ -9,7 +9,10 @@ set on two pages in larger type, ``a`` on the left and ``b`` on the right of a
 tablet held sideways; a page that needs more takes four, never three, so that
 ``a`` stays left. In the ``synopse`` profile each source page is set on
 exactly one page, as long as it needs to be: a page for the screen, read
-beside the original's page, never printed.
+beside the original's page, never printed. Given the original's PDF
+(``original``), the synopse becomes one file of spreads: the original's
+page on the left, the translation's on the right, for any PDF viewer that
+shows two pages at a time, offline.
 
 Every setting carries in its document information which page of the source
 PDF each of its pages stands for (``ScriptorSourcePages``), where the
@@ -213,6 +216,61 @@ def _front_start(front: int, first_label: str) -> int:
     return v - front if v is not None and v > front else 1
 
 
+def _to_roman(n: int) -> str:
+    out = ""
+    for value, sym in _ROMAN:
+        while n >= value:
+            out += sym
+            n -= value
+    return out
+
+
+def _with_original(writer, own: list[str], pairs: list[list], original: Path) -> list[str]:
+    """Put the original's page in front of every page of a synopse setting,
+    so that a viewer showing two pages at a time shows them side by side.
+
+    Which page of the original belongs to which: the pagination sidecar's
+    ``[label, pos]`` where there is one, else the original's page labels; a
+    label that recurs is matched by its occurrence (the second "1" with the
+    second "1"). A page without a partner -- the title, the contents -- gets
+    a blank page on its left. Returns the label of every page now.
+    """
+    import pypdf
+    from pypdf.generic import NameObject
+
+    source = pypdf.PdfReader(str(original))
+    if pairs:
+        listed = [(str(label), int(pos) - 1) for label, pos in pairs]
+    else:
+        listed = [(label, i) for i, label in enumerate(source.page_labels)]
+    where: dict[tuple[str, int], int] = {}
+    seen: dict[str, int] = {}
+    for label, idx in listed:
+        seen[label] = seen.get(label, 0) + 1
+        where[(label, seen[label])] = idx
+    count: dict[str, int] = {}
+    labels: list[str] = []
+    # From the back, so that every index in front stays where it was.
+    partners = []
+    for label in own:
+        count[label] = count.get(label, 0) + 1
+        partners.append(where.get((label, count[label])))
+    for i in reversed(range(len(own))):
+        idx = partners[i]
+        if idx is not None and 0 <= idx < len(source.pages):
+            writer.insert_page(source.pages[idx], i)
+            page = writer.pages[i]
+            if "/Annots" in page:
+                # The original's own links point into a file that is not here.
+                del page[NameObject("/Annots")]
+        else:
+            box = writer.pages[i].mediabox
+            writer.insert_blank_page(width=box.width, height=box.height, index=i)
+    for label in own:
+        labels += [label, label]
+    return labels
+
+
 def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
     """``[label, pos]`` for every page the pagination sidecar knows, in its
     order: which physical page of the source PDF carries which label."""
@@ -227,7 +285,8 @@ def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
 def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             size: float | None = None, title_page: bool = True,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
-            source_pages: str | Path | None = None) -> Report:
+            source_pages: str | Path | None = None,
+            original: str | Path | None = None) -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -245,6 +304,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r} (known: {', '.join(PROFILES)})")
+    if original is not None and (flow or not PROFILES[profile].get("auto_height")):
+        raise ValueError("an original goes along only with the synopse profile")
     if marks not in ("inline", "margin"):
         raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
     master, out = Path(master), Path(out)
@@ -299,7 +360,15 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         writer.set_page_label(0, body - 1,
                               style="/R" if _roman_value(first) and first.isupper() else "/r",
                               start=_front_start(body, first))
-    if flow and body < total:
+    if original is not None:
+        # The synopsis in one file: the original's page on the left of every
+        # spread, the translation's page on the right.
+        start = _front_start(body, pmarks[0]["label"] if pmarks else "")
+        own = [_to_roman(start + i) if i < body else labels[i] for i in range(total)]
+        for i, label in enumerate(_with_original(writer, own, pairs, Path(original))):
+            writer.set_page_label(i, i, prefix=label)
+        writer.page_layout = "/TwoPageLeft"
+    elif flow and body < total:
         writer.set_page_label(body, total - 1, style="/D", start=1)
     else:
         for i, label in enumerate(labels):
@@ -322,7 +391,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
-         check: bool = False, source_pages: Path | None = None) -> int:
+         check: bool = False, source_pages: Path | None = None,
+         original: Path | None = None) -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -330,9 +400,10 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
         print("scriptor typeset needs the optional dependencies: "
               "pip install 'archilles-scriptor[pdf]' (typst, pypdf)")
         return 2
-    out = out or Path.cwd() / f"{src.stem}.{profile}{'.flow' if flow else ''}.pdf"
+    out = out or Path.cwd() / (f"{src.stem}.{profile}{'.flow' if flow else ''}"
+                               f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
-                     marks=marks, source_pages=source_pages)
+                     marks=marks, source_pages=source_pages, original=original)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept
