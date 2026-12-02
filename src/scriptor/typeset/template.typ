@@ -98,6 +98,10 @@
     } else if r.t == "note" {
       let n = doc.notes.at(str(r.id), default: none)
       if n == none { super[#str(r.id)] }
+      else if n.end and r.at("back", default: false) {
+        // The first anchor is where the endnote's number leads back to.
+        [#super(link(label("en-" + str(r.id)), n.printed))#label("an-" + str(r.id))]
+      }
       else if n.end { super(link(label("en-" + str(r.id)), n.printed)) }
       else { footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)]) }
     } else if r.t == "page" and prof.marks == "margin" {
@@ -203,7 +207,7 @@
       let n = doc.notes.at(str(b.id))
       [#block(above: 0.45em, below: 0.45em, text(size: prof.note * 1pt,
         par(first-line-indent: 0pt, hanging-indent: 1.4em, leading: 0.5em,
-            [#n.printed.#h(0.4em)#runs(n.runs)])))#label("en-" + str(b.id))]
+            [#if n.at("back", default: false) { link(label("an-" + str(b.id)), n.printed) } else { n.printed }.#h(0.4em)#runs(n.runs)])))#label("en-" + str(b.id))]
     } else if b.t == "item" {
       pad(left: b.level * 1.2em,
           par(first-line-indent: 0pt, hanging-indent: 1em, justify: false, runs(b.runs)))
@@ -234,14 +238,16 @@
       let summary = if doc.meta.lang == "de" { "Tabelle" } else { "Table" } + if cols.len() > 0 {
         (if doc.meta.lang == "de" { " mit den Spalten: " } else { " with the columns: " }) + cols.join(", ")
       } else { "" }
-      let t = text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt,
+      // Cells read from the left, with or without a figure around the table
+      // (a figure would centre them); the table itself stands centred.
+      let t = text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt, align: left,
         ..if head > 0 { (table.header(..cells.slice(0, head).join()),) } else { () },
         ..cells.slice(head).join()))
       // Typst gives a table its summary only as the alternative text of a
       // figure, which replaces what it holds: a table with note anchors keeps
       // them reachable and goes without.
       show figure: set block(breakable: true)
-      if b.at("notes", default: false) { t } else { figure(alt: summary, t) }
+      if b.at("notes", default: false) { align(center, t) } else { figure(alt: summary, t) }
     }
   }
 }

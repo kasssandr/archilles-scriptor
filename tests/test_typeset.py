@@ -108,7 +108,8 @@ def test_a_note_anchor_sits_close_to_its_word(tmp_path):
     runs = _body(m)[0]["runs"]
     assert runs[0] == {"t": "text", "s": "Ein Wort"}
     assert runs[1] == {"t": "note", "id": 1}
-    assert m["notes"]["1"] == {"printed": "1", "end": False, "runs": [{"t": "text", "s": "Die Note."}]}
+    assert m["notes"]["1"] == {"printed": "1", "end": False, "back": False,
+                               "runs": [{"t": "text", "s": "Die Note."}]}
 
 
 def test_greek_and_hebrew_get_a_language_of_their_own(tmp_path):
@@ -229,6 +230,25 @@ def test_endnotes_fill_the_frame_of_their_notes_section(tmp_path):
                          ("heading", 2), ("endnote", None), ("endnote", None),
                          ("page", "10"), ("heading", 1)]
     assert m["notes"]["1"]["end"] is True and m["notes"]["1"]["printed"] == "1"
+
+
+def test_an_endnote_leads_back_to_its_first_anchor(tmp_path):
+    master = _master(tmp_path, "[p. 1]\n\nText [^1] und noch einmal [^1].\n\n[p. 9]\n\n# Anmerkungen\n\n"
+                               "## Zum ersten Kapitel\n\n[^1]: Erste.\n")
+    _endnotes(tmp_path, [(1, 1, "9", "Zum ersten Kapitel")])
+    m = document_model(master)
+    anchors = [r for r in _body(m)[1]["runs"] if r["t"] == "note"]
+    assert [r.get("back", False) for r in anchors] == [True, False]
+    assert m["notes"]["1"]["back"] is True
+
+
+def test_a_flowing_setting_begins_its_count_at_the_first_arabic_page(tmp_path):
+    master = _master(tmp_path, "[p. ix]\n\n# Danksagung\n\nDank.\n\n[p. 1]\n\n# Einleitung\n\nText.\n")
+    blocks = document_model(master, flow=True)["blocks"]
+    kinds = [b["t"] for b in blocks]
+    body = kinds.index("body")
+    assert _text(blocks[body + 1]["runs"]) == "Einleitung" and blocks[body]["front"] is True
+    assert any(b["t"] == "heading" and _text(b["runs"]) == "Danksagung" for b in blocks[:body])
 
 
 def test_without_a_frame_the_notes_section_is_set_before_the_pages_printed_after_it(tmp_path):

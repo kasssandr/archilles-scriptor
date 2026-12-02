@@ -628,6 +628,43 @@ def _flow(blocks: list[dict], endnote_pages: set[str]) -> list[dict]:
     return out
 
 
+def _body_at_arabic(blocks: list[dict]) -> list[dict]:
+    """A flowing setting counts its own pages from 1 where the source's text
+    begins: at its first page with an Arabic number. The pages with Roman
+    numbers before it (a preface, the abbreviations) stay front matter."""
+    i = next((k for k, b in enumerate(blocks) if b["t"] == "body"), None)
+    if i is None:
+        return blocks
+    j = next((k for k in range(i + 1, len(blocks))
+              if blocks[k]["t"] == "page" and blocks[k]["label"].isdigit()), None)
+    if j is None or not any(b["t"] == "page" for b in blocks[i + 1:j]):
+        return blocks
+    body = dict(blocks[i], front=True)
+    return blocks[:i] + blocks[i + 1:j] + [body] + blocks[j:]
+
+
+def _mark_back(blocks: list[dict], placed: set[int]) -> set[int]:
+    """Mark the first anchor of every endnote as the place its number leads
+    back to; return the notes so anchored."""
+    seen: set[int] = set()
+
+    def walk(runs: list[dict]) -> None:
+        for r in runs:
+            if r["t"] == "note" and r["id"] in placed and r["id"] not in seen:
+                r["back"] = True
+                seen.add(r["id"])
+
+    for b in blocks:
+        if "runs" in b:
+            walk(b["runs"])
+        for para in b.get("paras", []):
+            walk(para)
+        for row in b.get("rows", []):
+            for cell in row:
+                walk(cell)
+    return seen
+
+
 def document_model(master: str | Path, *, flow: bool = False) -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
@@ -685,10 +722,11 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
     endnotes = {i: n for i, n in sidecar.items() if n["printed_on"] and i in defined}
     blocks, imprint = _front_matter(blocks, title)
     if flow:
-        blocks = _flow(blocks, {n["printed_on"] for n in endnotes.values()})
+        blocks = _flow(_body_at_arabic(blocks), {n["printed_on"] for n in endnotes.values()})
     elif endnotes:
         blocks = _endnote_section(blocks, endnotes, lang)
     placed = {b["id"] for b in blocks if b["t"] == "endnote"}
+    anchored = _mark_back(blocks, placed)
 
     notes = {}
     note_inline = _Inline(known, pages=False)
@@ -698,6 +736,7 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
         number = n.get("number") or ("*" if fn.ident == 0 else str(fn.ident))
         notes[str(fn.ident)] = {"printed": number,
                                 "end": fn.ident in placed,
+                                "back": fn.ident in anchored,
                                 "runs": _trim(note_inline.runs(" ".join(fn.definition.split())))}
 
     return {
