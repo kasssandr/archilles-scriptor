@@ -1,0 +1,233 @@
+// Scriptor typesetting template.
+//
+// Reads doc.json, written by scriptor.typeset: blocks and runs of plain text,
+// never markup. Every page marker of the master forces a new page, so each
+// printed page of the source is set on pages of its own: one in the
+// reference profile, two in the tablet profile (a left, b right). Where a
+// source page needs more, it runs on, and the footer counts the pages with
+// letters (50a, 50b). The printed labels in the footer are the citation
+// addresses; the driver writes the same labels into the PDF.
+//
+// In a flowing setting (doc.meta.flow) the text runs on without the source's
+// pages: the pages are this setting's own, counted from 1 where the text
+// begins, and the source's page breaks are marked in the running text.
+
+#let doc = json("doc.json")
+#let prof = doc.profile
+#let even = prof.per_page == 2
+#let flow = doc.meta.flow
+// The source's title page as an image stands for the title page set here.
+#let title-image = doc.blocks.any(b => b.t == "titleimage")
+#let letters = "abcdefghijklmnopqrstuvwxyz"
+
+// The label of the physical page `p`: the label of the last page marker at
+// or before it, with a letter where its source page spans several pages.
+#let label-of(p) = {
+  let marks = query(<pmark>)
+  let before = marks.filter(m => m.location().page() <= p)
+  if before.len() == 0 { return none }
+  let m = before.last()
+  let start = m.location().page()
+  let after = marks.filter(m2 => m2.location().page() > start)
+  let end = if after.len() > 0 { after.first().location().page() } else { counter(page).final().first() + 1 }
+  let k = p - start
+  if end - start <= 1 and not even { m.value.label } else { m.value.label + letters.at(calc.min(k, 25)) }
+}
+
+// The page number the reader sees for physical page `p`, none in the front
+// matter.
+#let folio-of(p) = {
+  if flow {
+    let s = query(<bodystart>)
+    if s.len() == 0 or p < s.first().location().page() { return none }
+    str(counter(page).at(s.first().location()).first() + p - s.first().location().page())
+  } else { label-of(p) }
+}
+
+#let next-page() = if even and not flow { pagebreak(to: "odd") } else { pagebreak() }
+
+#set document(title: doc.meta.title, author: if doc.meta.author != "" { doc.meta.author } else { () })
+#set page(
+  width: prof.width * 1mm,
+  height: if prof.at("auto_height", default: false) { auto } else { prof.height * 1mm },
+  margin: (top: prof.top * 1mm, bottom: prof.bottom * 1mm,
+           inside: prof.inside * 1mm, outside: prof.outside * 1mm),
+  footer: context {
+    let l = folio-of(here().page())
+    if l != none { align(center, text(size: prof.folio * 1pt, l)) }
+  },
+)
+#set text(font: prof.fonts, size: prof.size * 1pt, lang: doc.meta.lang, hyphenate: true)
+#set par(justify: true, leading: prof.leading * 1em, spacing: prof.leading * 1em,
+         first-line-indent: prof.indent * 1em)
+#set footnote.entry(separator: line(length: 30%, stroke: 0.4pt), clearance: 0.9em,
+                    gap: 0.4em, indent: 0pt)
+#show footnote.entry: set text(size: prof.note * 1pt)
+#show footnote.entry: set par(leading: 0.5em, first-line-indent: 0pt, hanging-indent: 0pt)
+
+// A chapter head larger; below it, heads in the size of the text, in italics
+// and then in small capitals, as a scholarly book sets its subheads.
+#set heading(numbering: none)
+#show heading: it => {
+  set par(first-line-indent: 0pt, justify: false)
+  set text(hyphenate: false)
+  let body = if it.level == 1 { text(size: 1.3em, it.body) }
+    else if it.level == 2 { emph(it.body) }
+    else { smallcaps(it.body) }
+  let above = if it.level == 1 { 1.8em } else { 1.4em }
+  block(above: above, below: if it.level == 1 { 1.2em } else { 0.9em }, sticky: true,
+        text(weight: "regular", body))
+}
+
+// The contents: this setting's headings, with the page a reader finds them on
+// and a link there.
+#show outline.entry: it => context {
+  let loc = it.element.location()
+  let p = folio-of(loc.page())
+  link(loc, it.indented(none, [#it.body()#box(width: 1fr, repeat(gap: 0.25em)[.])#if p != none { p }]))
+}
+#show outline.entry.where(level: 1): set block(above: 0.9em)
+
+#let runs(rs) = {
+  for r in rs {
+    if r.t == "text" {
+      let body = if "lang" in r { text(lang: r.lang, r.s) } else { [#r.s] }
+      if r.at("i", default: false) { body = emph(body) }
+      if r.at("b", default: false) { body = strong(body) }
+      body
+    } else if r.t == "note" {
+      let n = doc.notes.at(str(r.id), default: none)
+      if n == none { super[#str(r.id)] }
+      else if n.end { super(link(label("en-" + str(r.id)), n.printed)) }
+      else { footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)]) }
+    } else if r.t == "page" and prof.marks == "margin" {
+      // A flowing setting marks where a source page begins: a stroke at the
+      // place, the page number in the outer margin beside the line, as an
+      // edition sets its line numbers.
+      text(fill: luma(140), "|")
+      h(0.25em, weak: true)
+      box(width: 0pt, context {
+        let x = here().position().x
+        let recto = calc.odd(here().page())
+        let gap = 2.5mm
+        let w = 12mm
+        let at = if recto { prof.width * 1mm - prof.outside * 1mm + gap } else { prof.outside * 1mm - gap - w }
+        place(top + left, dx: at - x, dy: -0.72em,
+              box(width: w, align(if recto { left } else { right },
+                  text(size: 0.72em, fill: luma(90), r.label))))
+      })
+    } else if r.t == "page" {
+      // A flowing setting marks where a source page begins.
+      text(size: 0.7em, fill: luma(110), "[" + r.label + "]")
+      h(0.3em, weak: true)
+    } else if r.t == "br" {
+      linebreak()
+    }
+  }
+}
+
+// What the source's title verso says of its printing, and where this setting
+// comes from.
+#let provenance-note = {
+  set text(size: 0.8em)
+  set par(first-line-indent: 0pt)
+  for p in doc.imprint { par(runs(p)) }
+  par(doc.provenance)
+}
+
+// An image as large as the page lets it be: as wide as the text, and no
+// higher than the page -- or than most of it, where text shares the page.
+#let picture(b) = layout(size => {
+  let natural = measure(image(b.file))
+  let room = size.height * if b.at("alone", default: false) { 1.0 } else { 0.8 }
+  let high = size.width * (natural.height / natural.width)
+  align(center, if high > room { image(b.file, height: room, alt: b.alt) }
+                else { image(b.file, width: 100%, alt: b.alt) })
+})
+
+// Title page and its verso: what the volume is, and where this setting
+// comes from.
+#if prof.title_page and not title-image {
+  set par(first-line-indent: 0pt, justify: false)
+  align(center + horizon, text(hyphenate: false, {
+    if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(1.2em) }
+    text(size: 1.6em, doc.meta.title)
+    if doc.meta.source != "" { v(1.2em); text(size: 0.95em, style: "italic", doc.meta.source) }
+  }))
+  pagebreak()
+  place(bottom, provenance-note)
+  pagebreak(to: "odd")
+}
+
+#{
+  let started = false
+  for b in doc.blocks {
+    if b.t == "titleimage" {
+      // The first page, as the source's; its verso is the next page of the
+      // source, with this setting's note at its foot -- or, where more front
+      // matter follows or the next page is a recto, a page of the note
+      // alone, and the rest begins recto.
+      align(center + horizon, picture(b + (alone: true)))
+      pagebreak()
+      if prof.title_page { place(bottom, float: true, clearance: 1.5em, provenance-note) }
+      if flow or b.at("own_verso", default: false) { pagebreak(to: "odd") }
+    } else if b.t == "image" {
+      if b.at("file", default: none) != none { picture(b) }
+    } else if b.t == "body" {
+      started = true
+      if (prof.title_page and not title-image) or b.front { pagebreak(weak: true, to: "odd") }
+      if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
+    } else if b.t == "page" {
+      if not b.at("first", default: false) { next-page() }
+      context [#metadata((label: b.label, page: here().page())) <pmark>]
+    } else if b.t == "break" {
+      next-page()
+    } else if b.t == "dedication" {
+      v(22%)
+      for p in b.paras { align(center, par(first-line-indent: 0pt, justify: false, runs(p))) }
+    } else if b.t == "toc" {
+      pagebreak(weak: true, to: "odd")
+      heading(level: 1, outlined: false,
+              if b.runs.len() > 0 { runs(b.runs) } else if doc.meta.lang == "de" [Inhalt] else [Contents])
+      outline(title: none, depth: 2)
+    } else if b.t == "heading" {
+      if flow and started and b.depth == 1 { pagebreak(weak: true) }
+      heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true), runs(b.runs))
+    } else if b.t == "para" {
+      if b.at("cont", default: false) {
+        par(first-line-indent: 0pt, runs(b.runs))
+      } else {
+        par(runs(b.runs))
+      }
+    } else if b.t == "endnote" {
+      let n = doc.notes.at(str(b.id))
+      [#block(above: 0.45em, below: 0.45em, text(size: prof.note * 1pt,
+        par(first-line-indent: 0pt, hanging-indent: 1.4em, leading: 0.5em,
+            [#n.printed.#h(0.4em)#runs(n.runs)])))#label("en-" + str(b.id))]
+    } else if b.t == "item" {
+      pad(left: b.level * 1.2em,
+          par(first-line-indent: 0pt, hanging-indent: 1em, justify: false, runs(b.runs)))
+    } else if b.t == "quote" {
+      pad(left: 1.5em, right: 1em, text(size: 0.93em, par(first-line-indent: 0pt, runs(b.runs))))
+    } else if b.t == "table" {
+      set par(first-line-indent: 0pt, justify: false)
+      // One level only: a cell is itself a list of runs, which flatten() would
+      // take apart as well. The head is a head for a reader that reads aloud,
+      // and the table says what it lists (its columns) as its summary.
+      let cells = b.rows.map(row => row.map(c => runs(c)))
+      let head = b.at("head", default: 0)
+      let cols = b.at("columns", default: ()).filter(c => c != "")
+      let summary = if doc.meta.lang == "de" { "Tabelle" } else { "Table" } + if cols.len() > 0 {
+        (if doc.meta.lang == "de" { " mit den Spalten: " } else { " with the columns: " }) + cols.join(", ")
+      } else { "" }
+      let t = text(size: 0.9em, table(columns: b.cols, stroke: 0.4pt, inset: 4pt,
+        ..if head > 0 { (table.header(..cells.slice(0, head).join()),) } else { () },
+        ..cells.slice(head).join()))
+      // Typst gives a table its summary only as the alternative text of a
+      // figure, which replaces what it holds: a table with note anchors keeps
+      // them reachable and goes without.
+      show figure: set block(breakable: true)
+      if b.at("notes", default: false) { t } else { figure(alt: summary, t) }
+    }
+  }
+}
