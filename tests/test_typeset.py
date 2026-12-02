@@ -72,6 +72,19 @@ def test_with_a_sidecar_a_marker_it_does_not_know_stays_text(tmp_path):
     assert "[p. 73, ed. Buber]" in _text(_body(m)[1]["runs"])
 
 
+def test_a_quote_of_several_lines_is_verse_with_stanzas_and_a_source(tmp_path):
+    body = ("[p. 1]\n\n>Erste Zeile,\n>zweite Zeile.\n>\n>Neue Strophe.\n>>Ps 1,1\n\n"
+            ">Ein Prosazitat in einer Zeile.\n")
+    blocks = _body(document_model(_master(tmp_path, body)))
+    verse = [b for b in blocks if b["t"] == "quote" and b.get("verse")]
+    assert [_text(b["runs"]) for b in verse] == ["Erste Zeile,", "zweite Zeile.", "Neue Strophe."]
+    assert [b["gap"] for b in verse] == ["first", "", "stanza"]
+    source = next(b for b in blocks if b["t"] == "source")
+    assert _text(source["runs"]) == "Ps 1,1" and source["end"] is True
+    prose = [b for b in blocks if b["t"] == "quote" and not b.get("verse")]
+    assert [_text(b["runs"]) for b in prose] == ["Ein Prosazitat in einer Zeile."]
+
+
 def test_a_pipe_table_is_a_table(tmp_path):
     m = document_model(_master(tmp_path, "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n"))
     table = _body(m)[0]
@@ -95,7 +108,8 @@ def test_a_note_anchor_sits_close_to_its_word(tmp_path):
     runs = _body(m)[0]["runs"]
     assert runs[0] == {"t": "text", "s": "Ein Wort"}
     assert runs[1] == {"t": "note", "id": 1}
-    assert m["notes"]["1"] == {"printed": "1", "end": False, "runs": [{"t": "text", "s": "Die Note."}]}
+    assert m["notes"]["1"] == {"printed": "1", "end": False, "back": False,
+                               "runs": [{"t": "text", "s": "Die Note."}]}
 
 
 def test_greek_and_hebrew_get_a_language_of_their_own(tmp_path):
@@ -216,6 +230,25 @@ def test_endnotes_fill_the_frame_of_their_notes_section(tmp_path):
                          ("heading", 2), ("endnote", None), ("endnote", None),
                          ("page", "10"), ("heading", 1)]
     assert m["notes"]["1"]["end"] is True and m["notes"]["1"]["printed"] == "1"
+
+
+def test_an_endnote_leads_back_to_its_first_anchor(tmp_path):
+    master = _master(tmp_path, "[p. 1]\n\nText [^1] und noch einmal [^1].\n\n[p. 9]\n\n# Anmerkungen\n\n"
+                               "## Zum ersten Kapitel\n\n[^1]: Erste.\n")
+    _endnotes(tmp_path, [(1, 1, "9", "Zum ersten Kapitel")])
+    m = document_model(master)
+    anchors = [r for r in _body(m)[1]["runs"] if r["t"] == "note"]
+    assert [r.get("back", False) for r in anchors] == [True, False]
+    assert m["notes"]["1"]["back"] is True
+
+
+def test_a_flowing_setting_begins_its_count_at_the_first_arabic_page(tmp_path):
+    master = _master(tmp_path, "[p. ix]\n\n# Danksagung\n\nDank.\n\n[p. 1]\n\n# Einleitung\n\nText.\n")
+    blocks = document_model(master, flow=True)["blocks"]
+    kinds = [b["t"] for b in blocks]
+    body = kinds.index("body")
+    assert _text(blocks[body + 1]["runs"]) == "Einleitung" and blocks[body]["front"] is True
+    assert any(b["t"] == "heading" and _text(b["runs"]) == "Danksagung" for b in blocks[:body])
 
 
 def test_without_a_frame_the_notes_section_is_set_before_the_pages_printed_after_it(tmp_path):
@@ -363,9 +396,9 @@ def test_an_image_not_found_is_named_and_left_out(tmp_path):
 
 def test_a_hard_line_break_keeps_the_verse_lines(tmp_path):
     m = document_model(_master(tmp_path, "[p. 1]\n\n> Erste Zeile,  \n> zweite Zeile\\\n> dritte.\n"))
-    quote = _body(m)[1]
-    assert [r["t"] for r in quote["runs"]] == ["text", "br", "text", "br", "text"]
-    assert _text(quote["runs"]) == "Erste Zeile,zweite Zeiledritte."
+    verse = [b for b in _body(m) if b["t"] == "quote"]
+    assert all(b["verse"] for b in verse)
+    assert [_text(b["runs"]) for b in verse] == ["Erste Zeile,", "zweite Zeile", "dritte."]
 
 
 def test_a_title_image_is_set_as_page_i_and_the_text_begins_on_its_verso(tmp_path):
