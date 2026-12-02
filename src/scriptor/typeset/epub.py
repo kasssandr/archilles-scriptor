@@ -310,9 +310,15 @@ def _provenance(model: dict, lang: str) -> str:
             "reading device knows it as a page. Cite by the source.")
 
 
-def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None) -> EpubReport:
-    """Write ``master`` as an EPUB 3 at ``out`` (see module doc)."""
+def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
+               cover: str | Path | None = None) -> EpubReport:
+    """Write ``master`` as an EPUB 3 at ``out`` (see module doc).
+
+    ``cover``, an image such as a library's cover.jpg, becomes the book's
+    cover; without it the title image is the cover, if the master has one.
+    """
     master, out = Path(master), Path(out)
+    cover = Path(cover) if cover and Path(cover).is_file() else None
     model = document_model(master, flow=True)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "de").split("-")[0]
@@ -395,10 +401,14 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None) 
     for k, c in enumerate(chapters):
         manifest.append(f'<item id="c{k}" href="{c["file"]}" media-type="application/xhtml+xml"/>')
         spine.append(f'<itemref idref="c{k}"/>')
-    for k, (href, src) in enumerate(w.images):
-        cover = ' properties="cover-image"' if titleimage and k == 0 and titleimage.get("path") else ""
+    images = list(w.images)
+    if cover:
+        images.append((f"img/cover{cover.suffix.lower()}", cover))
+    for k, (href, src) in enumerate(images):
+        is_cover = (k == len(images) - 1) if cover else (titleimage and k == 0 and titleimage.get("path"))
+        prop = ' properties="cover-image"' if is_cover else ""
         manifest.append(f'<item id="img{k}" href="{href}" '
-                        f'media-type="{media.get(src.suffix.lower(), "image/jpeg")}"{cover}/>')
+                        f'media-type="{media.get(src.suffix.lower(), "image/jpeg")}"{prop}/>')
     creator = f"<dc:creator>{_e(meta['author'])}</dc:creator>" if meta["author"] else ""
     source = f"<dc:source>{_e(meta['source'])}</dc:source>" if meta.get("source") else ""
     opf = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
@@ -424,7 +434,7 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None) 
         for c in chapters:
             z.writestr(f"OEBPS/{c['file']}", _page(meta["title"], lang, "".join(c["html"])),
                        compress_type=zipfile.ZIP_DEFLATED)
-        for href, src in w.images:
+        for href, src in images:
             with z.open(f"OEBPS/{href}", "w") as fh, open(src, "rb") as fs:
                 shutil.copyfileobj(fs, fh)
     return EpubReport(out=out, chapters=len(chapters), pages=len(w.pages),
