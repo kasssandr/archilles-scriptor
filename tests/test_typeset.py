@@ -162,6 +162,42 @@ def test_a_master_is_set_with_the_source_page_numbers_as_pdf_labels(tmp_path):
     assert "Eine Note" in reader.pages[0].extract_text()
 
 
+def test_the_reference_size_goes_down_until_no_page_runs_over(tmp_path, monkeypatch):
+    pytest.importorskip("pypdf")
+    import scriptor.typeset as ts
+
+    # Above 10 pt the first page runs over: within the share, but in the
+    # reference profile it would put the rest out of recto and verso.
+    def fake(model, prof, size):
+        per, over = prof["per_page"], size > 10
+        marks = [{"label": str(i), "page": 1 + (i - 1) * per + (per if over and i > 1 else 0)}
+                 for i in range(1, 41)]
+        return b"", marks, marks[-1]["page"] + per - 1
+
+    monkeypatch.setattr(ts, "_compile", fake)
+    monkeypatch.setattr(ts, "document_model", lambda *a, **k: {
+        "meta": {"master": "m", "format_version": "", "flow": False}, "blocks": [],
+        "missing_images": []})
+    monkeypatch.setattr("pypdf.PdfReader", lambda *a: type("R", (), {"pages": [], "pdf_header": "%PDF-1.7"})())
+    monkeypatch.setattr("pypdf.PdfWriter", lambda **k: _NullWriter())
+    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "reference")
+    assert report.size == 10 and not report.overflow
+    # The tablet keeps its pages in step by itself (four, never three): the
+    # share is enough there.
+    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "tablet")
+    assert report.size == 11.5 and report.overflow == ["1"]
+
+
+class _NullWriter:
+    def __init__(self):
+        self.viewer_preferences = type("V", (), {})()
+
+    def add_metadata(self, _): pass
+    def set_page_label(self, *a, **k): pass
+    def create_viewer_preferences(self): pass
+    def write(self, _): pass
+
+
 # endnotes ---------------------------------------------------------------------
 
 def _endnotes(tmp_path, records):
@@ -234,6 +270,118 @@ def test_front_matter_counts_up_to_a_roman_first_page():
     assert _front_start(3, "vii") == 4
     assert _front_start(3, "1") == 1
     assert _front_start(9, "vii") == 1
+    assert _front_start(1, "II") == 1
+
+
+# images ---------------------------------------------------------------------------
+
+def _png(width=2, height=3):
+    """A small grey PNG, written by hand."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    rows = b"".join(b"\x00" + b"\x80" * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+PNG = _png()
+
+
+def test_an_image_is_found_in_an_attachments_folder_above_the_master(tmp_path):
+    from scriptor.typeset.model import find_image
+    (tmp_path / "attachments").mkdir()
+    (tmp_path / "attachments" / "Pasted image 1.png").write_bytes(PNG)
+    (tmp_path / "BÜCHER" / "Band").mkdir(parents=True)
+    master = tmp_path / "BÜCHER" / "Band" / "book.md"
+    assert find_image("Pasted image 1.png", master) == tmp_path / "attachments" / "Pasted image 1.png"
+    assert find_image("fehlt.png", master) is None
+
+
+def test_a_title_image_is_the_first_page_and_the_front_matter_its_description(tmp_path):
+    (tmp_path / "titel.png").write_bytes(PNG)
+    master = _master(tmp_path, "# Das Buch\n\n*Von Jemand*\n\n![[titel.png]]\n\n[p. II]\n\n"
+                               "Gedruckt in Wien.\n\n[p. 1]\n\nText.\n",
+                     extra='title: "Das Buch"\n')
+    m = document_model(master)
+    title, body = m["blocks"][0], m["blocks"][1]
+    assert title["t"] == "titleimage" and title["path"].endswith("titel.png")
+    assert title["alt"] == "Das Buch\nVon Jemand"
+    assert body == {"t": "body", "front": False}
+    assert _kinds(m) == [("page", "II"), ("para", None), ("page", "1"), ("para", None)]
+    assert _body(m)[0]["first"] is True
+
+
+def test_the_image_first_and_the_title_page_transcribed_after_it(tmp_path):
+    # The usual order: the image opens the document, the transcription follows.
+    (tmp_path / "titel.png").write_bytes(PNG)
+    master = _master(tmp_path, "![[titel.png]]\n\n# Das Buch\n\n*Von Jemand*\n\nWien 1929\n\n"
+                               "[p. II]\n\nGedruckt in Wien.\n", extra='title: "Das Buch"\n')
+    m = document_model(master)
+    title, body = m["blocks"][0], m["blocks"][1]
+    assert title["t"] == "titleimage" and title["own_verso"] is False
+    assert title["alt"] == "Das Buch\nVon Jemand\nWien 1929"
+    assert body == {"t": "body", "front": False}
+    assert _kinds(m) == [("page", "II"), ("para", None)]
+
+
+def test_front_matter_after_a_title_image_is_set_after_it(tmp_path):
+    (tmp_path / "titel.png").write_bytes(PNG)
+    master = _master(tmp_path, "![[titel.png]]\n\n# Das Buch\n\nVerlag\n\n## Inhalt\n\n- I. Kapitel … 1\n\n"
+                               "[p. 1]\n\nText.\n", extra='title: "Das Buch"\n')
+    m = document_model(master)
+    assert m["blocks"][0]["alt"] == "Das Buch\nVerlag"
+    assert [b["t"] for b in m["blocks"][:3]] == ["titleimage", "toc", "body"]
+    assert m["blocks"][0]["own_verso"] is True and m["blocks"][2]["front"] is True
+
+
+def test_a_title_image_before_a_recto_page_gets_a_verso_of_its_own(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    (tmp_path / "titel.png").write_bytes(PNG)
+    master = _master(tmp_path, "# Aufsatz\n\n![[titel.png]]\n\n[p. 197]\n\nText.\n\n[p. 198]\n\nWeiter.\n")
+    assert document_model(master)["blocks"][0]["own_verso"] is True
+    out = tmp_path / "a.pdf"
+    typeset(master, out, "reference", size=10.5)
+    reader = pypdf.PdfReader(str(out))
+    assert [reader.page_labels[i] for i in range(len(reader.pages))] == ["i", "ii", "197", "198"]
+
+
+def test_an_image_not_found_is_named_and_left_out(tmp_path):
+    master = _master(tmp_path, "[p. 1]\n\n![Register](register.png)\n\n[p. 2]\n\nText.\n")
+    m = document_model(master)
+    assert m["missing_images"] == ["register.png"]
+    image = next(b for b in m["blocks"] if b["t"] == "image")
+    assert image["path"] is None and image["alone"] is True and image["alt"] == "Register"
+
+
+def test_a_hard_line_break_keeps_the_verse_lines(tmp_path):
+    m = document_model(_master(tmp_path, "[p. 1]\n\n> Erste Zeile,  \n> zweite Zeile\\\n> dritte.\n"))
+    quote = _body(m)[1]
+    assert [r["t"] for r in quote["runs"]] == ["text", "br", "text", "br", "text"]
+    assert _text(quote["runs"]) == "Erste Zeile,zweite Zeiledritte."
+
+
+def test_a_title_image_is_set_as_page_i_and_the_text_begins_on_its_verso(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    (tmp_path / "titel.png").write_bytes(PNG)
+    body = "# Das Buch\n\n![[titel.png]]\n\n[p. II]\n\nGedruckt in Wien.\n\n[p. III]\n\nGewidmet.\n\n[p. 1]\n\nText.\n"
+    out = tmp_path / "book.pdf"
+    typeset(_master(tmp_path, body, extra='title: "Das Buch"\n'), out, "reference", size=10.5)
+    reader = pypdf.PdfReader(str(out))
+    assert [reader.page_labels[i] for i in range(len(reader.pages))] == ["I", "II", "III", "1"]
+    assert "Gedruckt in Wien" in reader.pages[1].extract_text()
+    assert "Neusatz" in reader.pages[1].extract_text()
+    assert reader.pages[0].extract_text().strip() == ""
 
 
 def test_a_flowing_setting_counts_its_own_pages(tmp_path):

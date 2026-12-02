@@ -387,6 +387,28 @@ translation (§7); the wording is not. A consumer holding a translated document
 resolves the page and the note and treats the wording as belonging to the
 source.
 
+### 4.8 Images
+
+An image stands on a line of its own, as a block, in Pandoc's form
+`![description](file)`. The embed `![[file]]` that editors such as Obsidian
+write when an image is pasted is read the same way, with no description; a
+size after a bar (`![[file|300]]`) is ignored. The file is named relative to
+the document. A consumer looks for it beside the document, then in a folder
+`attachments` beside the document or in any folder above it.
+
+An image is not text. A consumer that indexes or translates text MUST NOT
+take the file name for words, and a translation keeps the line as it stands.
+
+An image in front of the first page marker belongs to the source's first,
+unnumbered page, which in a book is its title page: it is that page, shown.
+It opens the document, the first line after the metadata block, and the title
+page transcribed follows it: the title, then its paragraphs. The
+transcription remains the text a consumer searches and reads aloud. A setting of the document
+(`scriptor typeset`) sets the image as page I, and the next page of the source
+on its verso where that page is a verso (II, 2); before a recto page (1, 197)
+the title page gets a verso of its own, so that recto and verso stay those of
+the source.
+
 ## 5. Confidence flags (review copy only)
 
 The review copy is the deliverable text plus inline flags at the exact

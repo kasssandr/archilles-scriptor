@@ -18,7 +18,10 @@ pagination sidecar knows it, so that a reader can show the two side by side.
 The size of the type is chosen once for the whole volume, never page by page:
 a page set tighter than its neighbours shows when one leafs through. The
 report counts the pages that ran over, which is the measure for choosing the
-size.
+size. In the ``reference`` profile a page that runs over also turns every
+page after it from recto to verso, out of step with the source; there the
+size goes on down, as far as the profile's floor allows, until no page runs
+over, and only where that cannot be reached is a share of a/b pages taken.
 
 Requires the optional dependencies ``typst`` and ``pypdf``
 (``pip install archilles-scriptor[pdf]``).
@@ -46,7 +49,7 @@ PROFILES: dict[str, dict] = {
         "per_page": 1, "width": 150, "height": 225,
         "top": 20, "bottom": 24, "inside": 22, "outside": 18,
         "size": 10.5, "min_size": 9.0, "note": 8.5, "folio": 8.5,
-        "leading": 0.58, "indent": 1.2,
+        "leading": 0.58, "indent": 1.2, "parity": True,
     },
     "tablet": {
         "per_page": 2, "width": 120, "height": 160,
@@ -84,6 +87,7 @@ class Report:
     size: float = 0.0                    # the type size chosen for the volume
     tried: list[tuple[float, float]] = field(default_factory=list)  # (size, share)
     flow: bool = False                   # set without the source's pages
+    missing_images: list[str] = field(default_factory=list)  # named, not found, left out
 
     @property
     def overflow_share(self) -> float:
@@ -91,10 +95,12 @@ class Report:
 
     def text(self) -> str:
         per = PROFILES[self.profile]["per_page"]
+        missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
+                   if self.missing_images else [])
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
                               f"Profile: {self.profile}, flowing, type {self.size:g} pt",
-                              f"PDF pages: {self.pages}"])
+                              f"PDF pages: {self.pages}"] + missing)
         lines = [
             f"Written: {self.pdf}",
             f"Profile: {self.profile} ({per} page{'s' if per > 1 else ''} per source page), "
@@ -106,7 +112,7 @@ class Report:
             + (f" -- {', '.join(self.overflow[:20])}{' …' if len(self.overflow) > 20 else ''}"
                if self.overflow else ""),
         ]
-        return "\n".join(lines)
+        return "\n".join(lines + missing)
 
 
 def _provenance(model: dict, profile: str) -> str:
@@ -124,8 +130,10 @@ def _provenance(model: dict, profile: str) -> str:
                 "der Vorlage beginnt, steht ihre Zahl in eckigen Klammern im Text. "
                 "Zitiert wird nach der Vorlage.")
     version = f", Format {meta['format_version']}" if meta["format_version"] else ""
+    titled = (" Die Titelseite ist die der Vorlage, als Bild."
+              if any(b["t"] == "titleimage" for b in model["blocks"]) else "")
     return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“{version}, "
-            f"{date.today().isoformat()}. Die Seitenzahlen am Fuß sind die der Vorlage. {how}")
+            f"{date.today().isoformat()}. Die Seitenzahlen am Fuß sind die der Vorlage. {how}{titled}")
 
 
 def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], list[str]]:
@@ -156,6 +164,17 @@ def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], i
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         shutil.copyfile(TEMPLATE, tmp / "main.typ")
+        # Typst reads files only below its root: the images go there, under
+        # names of their own.
+        blocks = []
+        for k, b in enumerate(model["blocks"]):
+            if b["t"] in ("image", "titleimage") and b.get("path"):
+                (tmp / "img").mkdir(exist_ok=True)
+                name = f"img/{k}{Path(b['path']).suffix.lower()}"
+                shutil.copyfile(b["path"], tmp / name)
+                b = dict(b, file=name)
+            blocks.append(b)
+        model = dict(model, blocks=blocks)
         (tmp / "doc.json").write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
         compiler = typst.Compiler(str(tmp / "main.typ"), root=str(tmp))
         pdf = compiler.compile()
@@ -172,10 +191,10 @@ _ROMAN = [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "x
 
 
 def _roman_value(label: str) -> int | None:
-    """The value of a lower-case Roman label ("vii" -> 7), None for others."""
-    if not label or not re.fullmatch(r"[ivxlcdm]+", label):
+    """The value of a Roman label ("vii", "VII" -> 7), None for others."""
+    if not label or not re.fullmatch(r"[ivxlcdm]+|[IVXLCDM]+", label):
         return None
-    value, rest = 0, label
+    value, rest = 0, label.lower()
     for n, sym in _ROMAN:
         while rest.startswith(sym):
             value += n
@@ -244,20 +263,29 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         while s >= prof["min_size"] - 1e-9:
             candidates.append(round(s, 2))
             s -= FIT_STEP
+    chosen = setting = None
     for s in candidates:
         pdf, pmarks, total = _compile(model, prof, s)
         if flow:
-            labels, overflow = [], []
+            chosen = (s, pdf, pmarks, total, [], [])
+            tried.append((s, 0.0))
             break
         labels, overflow = _labels(pmarks, total, prof["per_page"])
         share = len(overflow) / len(pmarks) if pmarks else 0.0
         tried.append((s, share))
-        # One page may always run over: that is what a/b is for, and in a
-        # short article one page is already more than the share.
-        if len(overflow) <= max(1, int(FIT_SHARE * len(pmarks))):
+        setting = (s, pdf, pmarks, total, labels, overflow)
+        if not overflow:
+            chosen = setting
             break
-    if flow:
-        tried.append((s, 0.0))
+        # One page may always run over: that is what a/b is for, and in a
+        # short article one page is already more than the share. Where a
+        # page run over puts the rest out of recto and verso, a smaller size
+        # without one is looked for first, down to the floor.
+        if chosen is None and len(overflow) <= max(1, int(FIT_SHARE * len(pmarks))):
+            chosen = setting
+            if not prof.get("parity"):
+                break
+    s, pdf, pmarks, total, labels, overflow = chosen or setting
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)
@@ -266,8 +294,11 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         writer.add_metadata({"/ScriptorSourcePages": json.dumps(pairs, ensure_ascii=False)})
     body = pmarks[0]["page"] - 1 if pmarks else total
     if body:
-        writer.set_page_label(0, body - 1, style="/r",
-                              start=_front_start(body, pmarks[0]["label"] if pmarks else ""))
+        # The front matter counts in the source's own figures: "I" before "II".
+        first = pmarks[0]["label"] if pmarks else ""
+        writer.set_page_label(0, body - 1,
+                              style="/R" if _roman_value(first) and first.isupper() else "/r",
+                              start=_front_start(body, first))
     if flow and body < total:
         writer.set_page_label(body, total - 1, style="/D", start=1)
     else:
@@ -285,8 +316,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     with out.open("wb") as fh:
         writer.write(fh)
     return Report(pdf=out, pages=total, source_pages=0 if flow else len(pmarks),
-                  overflow=overflow, profile=profile, size=tried[-1][0], tried=tried,
-                  flow=flow)
+                  overflow=overflow, profile=profile, size=s, tried=tried,
+                  flow=flow, missing_images=model["missing_images"])
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,

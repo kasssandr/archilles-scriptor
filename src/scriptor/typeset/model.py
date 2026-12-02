@@ -20,13 +20,20 @@ What a block is follows the format (PREPARED_FORMAT_SPEC):
   book text that looks like one ("[p. 73, ed. Buber]") and stays text;
 - a footnote anchor carries the note's id; the number printed beside it comes
   from the notes sidecar (§6.6), and where there is none it is the id itself,
-  with 0 printed as an asterisk (a title note).
+  with 0 printed as an asterisk (a title note);
+- an image on a line of its own (``![alt](file)``, or Obsidian's
+  ``![[file]]``) is an image, found beside the master or in an
+  ``attachments`` folder beside it or above it. One standing before the
+  first page marker is the source's unnumbered first page, its title page:
+  it is set as that page, and the title page transcribed -- usually
+  following the image, which stands first -- becomes its description.
 """
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 from scriptor.document import load_bundle, parse_prepared
 from scriptor.reflow.regions import read_metadata_block
@@ -39,6 +46,10 @@ TABLE_LINE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 TABLE_RULE_RE = re.compile(r"^[ \t]*\|(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*$")
 ITEM_RE = re.compile(r"^([ \t]*)[-*+][ \t]+(.*)$")
 QUOTE_RE = re.compile(r"^>[ \t]?(.*)$")
+IMAGE_RE = re.compile(
+    r"^!\[\[(?P<wiki>[^\]|\n]+)(?:\|[^\]\n]*)?\]\]$"
+    r"|^!\[(?P<alt>[^\]\n]*)\]\((?P<path><[^>\n]+>|[^)\s]+)(?:[ \t]+\"[^\"\n]*\")?\)$"
+)
 BLOCK_RE = re.compile(r"[^\n]*\S[^\n]*(?:\n[^\n]*\S[^\n]*)*")
 
 # One pass over everything inline that is not plain text. The order is the
@@ -216,8 +227,11 @@ def _paragraph(inline: _Inline, lines: list[str], keep_lines: bool) -> list[dict
     runs: list[dict] = []
     for i, line in enumerate(lines):
         if i:
-            runs.append({"t": "br"} if keep_lines else {"t": "text", "s": " "})
-        runs.extend(inline.runs(line.strip()))
+            # A line ending in two blanks or a backslash breaks there (Pandoc's
+            # hard line break: verse).
+            hard = keep_lines or re.search(r"(?:  |\\)$", lines[i - 1].rstrip("\r\n"))
+            runs.append({"t": "br"} if hard else {"t": "text", "s": " "})
+        runs.extend(inline.runs(re.sub(r"\\$", "", line.strip())))
     blocks: list[dict] = []
     current: list[dict] = []
     cont = False
@@ -264,6 +278,9 @@ def _block(inline: _Inline, text: str, region: str) -> list[dict]:
     if m := MARKER_ONLY_RE.match(first):
         if len(lines) == 1 and (inline.known is None or m.group("label") in inline.known):
             return [{"t": "page", "label": m.group("label")}]
+    if len(lines) == 1 and (m := IMAGE_RE.match(first)):
+        name = m.group("wiki") or m.group("path").strip("<>")
+        return [{"t": "image", "name": unquote(name.strip()), "alt": (m.group("alt") or "").strip()}]
     if len(lines) == 1 and (m := HEADING_RE.match(first)):
         return [{"t": "heading", "depth": len(m.group(1)), "runs": _trim(inline.runs(m.group(2)))}]
     if all(TABLE_LINE_RE.match(ln) for ln in lines):
@@ -348,6 +365,22 @@ def _front_matter(blocks: list[dict], title: str) -> tuple[list[dict], list[list
     imprint = [b["runs"] for b in front if b.get("region") == "front-matter" and "runs" in b
                and b["t"] != "heading"]
     front = [b for b in front if b.get("region") != "front-matter"]
+    titled: list[dict] = []
+    image = next((b for b in front if b["t"] == "image" and b.get("path")), None)
+    if image:
+        # The source's title page, as an image: it is the first page, and the
+        # title page transcribed describes it -- what stands in front of the
+        # image, and after it the title and the paragraphs up to the first
+        # block of another kind (the image first is the usual order). What
+        # follows then before the first marker is front matter as usual.
+        k = front.index(image)
+        end = next((j for j in range(k + 1, len(front))
+                    if front[j]["t"] != "para" and not (
+                        front[j]["t"] == "heading"
+                        and _key(_plain(front[j]["runs"])) == _key(title))), len(front))
+        words = "\n".join(_plain(b["runs"]) for b in front[:k] + front[k + 1:end] if b.get("runs"))
+        titled = [dict(image, t="titleimage", alt=image["alt"] or words or title)]
+        front = front[end:]
     if front and front[0]["t"] == "heading" and _key(_plain(front[0]["runs"])) == _key(title):
         front = front[1:]
     out: list[dict] = []
@@ -372,11 +405,59 @@ def _front_matter(blocks: list[dict], title: str) -> tuple[list[dict], list[list
     k = next((i for i, b in enumerate(out) if b["t"] != "para"), len(out))
     if k:
         out = [{"t": "dedication", "paras": [b["runs"] for b in out[:k]]}] + out[k:]
-    # The text begins on a right-hand page of its own; its first page marker
-    # needs no break of its own.
+    # The text begins on a right-hand page of its own -- or, after a title
+    # image with nothing else in front, on its verso, as in the source; its
+    # first page marker needs no break of its own.
     if rest:
         rest[0] = dict(rest[0], first=True)
-    return out + [{"t": "body", "front": bool(out)}] + rest, imprint
+    if titled:
+        # The next page of the source stands on the title's verso only where
+        # it is a verso page itself (II, 2); otherwise the title gets a verso
+        # of its own, and what follows begins recto.
+        number = _label_number(rest[0]["label"]) if rest else None
+        titled[0]["own_verso"] = bool(out) or number is None or number % 2 == 1
+    return titled + out + [{"t": "body", "front": bool(out)}] + rest, imprint
+
+
+def _label_number(label: str) -> int | None:
+    """The number a page label counts: "12" -> 12, "ii" or "II" -> 2."""
+    if label.isdigit():
+        return int(label)
+    if not re.fullmatch(r"[ivxlcdm]+|[IVXLCDM]+", label):
+        return None
+    values = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
+    digits = [values[c] for c in label.lower()]
+    return sum(-d if k + 1 < len(digits) and d < digits[k + 1] else d
+               for k, d in enumerate(digits))
+
+
+def find_image(name: str, master: Path) -> Path | None:
+    """The file an image names: beside the master, or in an ``attachments``
+    folder beside it or in a folder above it, where an Obsidian vault keeps
+    what was pasted into it."""
+    rel = Path(name)
+    if rel.is_absolute():
+        return rel if rel.is_file() else None
+    folder = master.resolve().parent
+    candidates = [folder / rel] + [f / "attachments" / rel for f in (folder, *folder.parents)]
+    return next((c for c in candidates if c.is_file()), None)
+
+
+def _place_images(blocks: list[dict], master: Path) -> list[str]:
+    """Find the file of every image; mark an image that is all its page holds.
+    Returns the names not found: those images are left out."""
+    missing = []
+    for i, b in enumerate(blocks):
+        if b["t"] != "image":
+            continue
+        path = find_image(b["name"], master)
+        if path is None:
+            missing.append(b["name"])
+        b["path"] = str(path) if path else None
+        before = blocks[i - 1]["t"] if i else "page"
+        after = blocks[i + 1]["t"] if i + 1 < len(blocks) else "page"
+        b["alone"] = before == "page" and after == "page"
+    return missing
 
 
 def _level_headings(blocks: list[dict]) -> None:
@@ -556,6 +637,7 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
         # stray asterisk, not italics for the rest of the book.
         inline.italic = inline.bold = False
     blocks = _pull_pages_before_headings(blocks)
+    missing_images = _place_images(blocks, master)
     _level_headings(blocks)
 
     lang = language(doc.body, metadata)
@@ -607,4 +689,5 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
         "imprint": imprint,
         "blocks": blocks,
         "notes": notes,
+        "missing_images": missing_images,
     }

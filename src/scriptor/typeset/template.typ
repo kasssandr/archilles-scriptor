@@ -16,6 +16,8 @@
 #let prof = doc.profile
 #let even = prof.per_page == 2
 #let flow = doc.meta.flow
+// The source's title page as an image stands for the title page set here.
+#let title-image = doc.blocks.any(b => b.t == "titleimage")
 #let letters = "abcdefghijklmnopqrstuvwxyz"
 
 // The label of the physical page `p`: the label of the last page marker at
@@ -124,9 +126,28 @@
   }
 }
 
+// What the source's title verso says of its printing, and where this setting
+// comes from.
+#let provenance-note = {
+  set text(size: 0.8em)
+  set par(first-line-indent: 0pt)
+  for p in doc.imprint { par(runs(p)) }
+  par(doc.provenance)
+}
+
+// An image as large as the page lets it be: as wide as the text, and no
+// higher than the page -- or than most of it, where text shares the page.
+#let picture(b) = layout(size => {
+  let natural = measure(image(b.file))
+  let room = size.height * if b.at("alone", default: false) { 1.0 } else { 0.8 }
+  let high = size.width * (natural.height / natural.width)
+  align(center, if high > room { image(b.file, height: room, alt: b.alt) }
+                else { image(b.file, width: 100%, alt: b.alt) })
+})
+
 // Title page and its verso: what the volume is, and where this setting
 // comes from.
-#if prof.title_page {
+#if prof.title_page and not title-image {
   set par(first-line-indent: 0pt, justify: false)
   align(center + horizon, text(hyphenate: false, {
     if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(1.2em) }
@@ -134,18 +155,27 @@
     if doc.meta.source != "" { v(1.2em); text(size: 0.95em, style: "italic", doc.meta.source) }
   }))
   pagebreak()
-  set text(size: 0.8em)
-  for p in doc.imprint { par(runs(p)) }
-  place(bottom, par(doc.provenance))
+  place(bottom, provenance-note)
   pagebreak(to: "odd")
 }
 
 #{
   let started = false
   for b in doc.blocks {
-    if b.t == "body" {
+    if b.t == "titleimage" {
+      // The first page, as the source's; its verso is the next page of the
+      // source, with this setting's note at its foot -- or, where more front
+      // matter follows or the next page is a recto, a page of the note
+      // alone, and the rest begins recto.
+      align(center + horizon, picture(b + (alone: true)))
+      pagebreak()
+      if prof.title_page { place(bottom, float: true, clearance: 1.5em, provenance-note) }
+      if flow or b.at("own_verso", default: false) { pagebreak(to: "odd") }
+    } else if b.t == "image" {
+      if b.at("file", default: none) != none { picture(b) }
+    } else if b.t == "body" {
       started = true
-      if prof.title_page or b.front { pagebreak(weak: true, to: "odd") }
+      if (prof.title_page and not title-image) or b.front { pagebreak(weak: true, to: "odd") }
       if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
     } else if b.t == "page" {
       if not b.at("first", default: false) { next-page() }
