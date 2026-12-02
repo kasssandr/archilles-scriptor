@@ -265,8 +265,34 @@ def _links(page: pymupdf.Page) -> list[Link]:
     return out
 
 
+# Two text layers at one place: a visible one and an invisible OCR layer laid
+# over it. Both are read, so every line arrives twice. Which layer is the good
+# one the page cannot say -- a born-digital layer under a Tesseract pass, or a
+# broken Fraktur layer under a better OCR -- so this is reported, not decided;
+# the caller keeps one layer for that volume. A page counts when most invisible
+# spans sit on visible ones and each layer has more than a stray handful.
+_LAYER_MIN = 10
+
+
+def _two_layers(raw: dict) -> bool:
+    seen, hidden = [], []
+    for block in raw["blocks"]:
+        if block.get("type") != 0:
+            continue
+        for raw_line in block["lines"]:
+            for s in raw_line["spans"]:
+                if not _span_text(s).strip():
+                    continue
+                (hidden if s.get("alpha", 255) == 0 else seen).append(pymupdf.Rect(s["bbox"]))
+    if len(seen) <= _LAYER_MIN or len(hidden) <= _LAYER_MIN:
+        return False
+    over = sum(1 for r in hidden if any(r.intersects(v) for v in seen))
+    return over * 2 > len(hidden)
+
+
 def read_page(page: pymupdf.Page, index: int, *, glyphs: bool = False,
-              unseen: list[str] | None = None) -> SourcePage:
+              unseen: list[str] | None = None,
+              doubled: list[int] | None = None) -> SourcePage:
     """One page of the model. ``glyphs`` costs roughly twenty times the size.
 
     Text the page does not show (white ink on the bare page) is not read; what
@@ -274,6 +300,8 @@ def read_page(page: pymupdf.Page, index: int, *, glyphs: bool = False,
     """
     # Always the glyphs: a space the file only moved over shows in their boxes.
     raw = page.get_text("rawdict")
+    if doubled is not None and _two_layers(raw):
+        doubled.append(index)
     white = any(s.get("color") == _WHITE
                 for block in raw["blocks"] if block.get("type") == 0
                 for raw_line in block["lines"] for s in raw_line["spans"])
@@ -358,6 +386,7 @@ def extract(
     written: list[Path] = []
     blank = 0
     unseen: list[str] = []
+    doubled: list[int] = []
     with pymupdf.open(pdf_path) as doc:
         # The catalogue's outline: chapter titles with their physical start
         # page. A measured fact, written as a sidecar; whether to believe it
@@ -373,7 +402,7 @@ def extract(
             out_dir,
         )
         for index, page in enumerate(doc, start=1):
-            source_page = read_page(page, index, glyphs=glyphs, unseen=unseen)
+            source_page = read_page(page, index, glyphs=glyphs, unseen=unseen, doubled=doubled)
             path = out_dir / f"{index:08d}.json"
             path.write_text(dumps(source_page), encoding="utf-8")
             written.append(path)
@@ -394,6 +423,13 @@ def extract(
         print(
             f"Text in white ink on the bare page, not read: {len(unseen)} spans "
             f"({sample[:120]})",
+            file=sys.stderr,
+        )
+    if doubled:
+        print(
+            f"Two text layers, a visible one and an invisible one over it, on "
+            f"{len(doubled)} of {len(written)} pages (first: {doubled[0]}); both "
+            f"are read, so the text stands twice. Keep one layer for this volume.",
             file=sys.stderr,
         )
     # A page without a text layer is not an empty page -- it is a page this backend
