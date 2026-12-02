@@ -35,7 +35,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
-from scriptor.document import load_bundle, parse_prepared
+from scriptor.document import DEF_RE, load_bundle, parse_prepared
 from scriptor.reflow.regions import read_metadata_block
 
 _MARKER = r"\[p\. (?P<label>[^\]\n]+)\](?:\{#[^}\n]*\})?"
@@ -665,6 +665,23 @@ def _mark_back(blocks: list[dict], placed: set[int]) -> set[int]:
     return seen
 
 
+def _definitions_to_end(text: str) -> str:
+    """The definitions gathered at the end, where spec §4.3 has them.
+
+    A master that keeps each definition beside its paragraph (Markdown allows
+    it) would otherwise end its body at the first definition, and every word
+    after it would be lost from the page without a sign.
+    """
+    defs = list(DEF_RE.finditer(text))
+    if not defs:
+        return text
+    after = DEF_RE.sub("", text[defs[0].start():]).strip()
+    if not after:
+        return text
+    return (text[:defs[0].start()] + after + "\n\n"
+            + "\n\n".join(m.group(0).rstrip() for m in defs) + "\n")
+
+
 def document_model(master: str | Path, *, flow: bool = False) -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
@@ -678,7 +695,7 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
     else:
         text = master.read_text(encoding="utf-8")
         metadata, known = read_metadata_block(text) or {}, None
-    doc = parse_prepared(text)
+    doc = parse_prepared(_definitions_to_end(text))
     sidecar = _notes_sidecar(master)
 
     inline = _Inline(known)

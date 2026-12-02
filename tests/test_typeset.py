@@ -65,6 +65,13 @@ def test_a_page_break_inside_a_paragraph_cuts_it_into_a_continuing_part(tmp_path
     assert _text(blocks[3]["runs"]) == "weiter." and blocks[3]["cont"] is True
 
 
+def test_a_definition_beside_its_paragraph_does_not_end_the_text(tmp_path):
+    m = document_model(_master(tmp_path, "[p. 1]\n\nEins [^1].\n\n[^1]: Erste Note.\n\n"
+                                         "[p. 2]\n\nZwei [^2].\n\n[^2]: Zweite Note.\n"))
+    assert _kinds(m) == [("page", "1"), ("para", None), ("page", "2"), ("para", None)]
+    assert [_text(m["notes"][k]["runs"]) for k in ("1", "2")] == ["Erste Note.", "Zweite Note."]
+
+
 def test_with_a_sidecar_a_marker_it_does_not_know_stays_text(tmp_path):
     m = document_model(_master(tmp_path, "[p. 1]\n\nMidrash Tanhuma B 1 [p. 73, ed. Buber] ist Buchtext.\n",
                                labels=["1"]))
