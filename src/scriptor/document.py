@@ -39,6 +39,7 @@ from scriptor.reflow.pagination.report import SIDECAR_VERSION
 from scriptor.structure import (
     SchemeTable,
     Structure,
+    bears_chapter,
     read_structure_sidecar,
     structure_of,
 )
@@ -473,6 +474,16 @@ class Bundle:
         sidecar says. Declared, never guessed from the hashes: a volume whose
         parts are ``#`` sets its chapters on 2, one without parts on 1."""
         return self.structure.chapter_level if self.structure else None
+
+    def heading_bears_chapter(self) -> list[bool] | None:
+        """For every '#' line, in the order of ``headings``: whether its
+        evidence may open a chapter (``structure.bears_chapter``). None where
+        the sidecar lists no evidence (written before it did, or missing, or
+        about other headings): every heading then counts, as it always has."""
+        s = self.structure
+        if not s or not s.evidence or len(s.headings) != len(self.headings):
+            return None
+        return [bears_chapter(n) for n in s.headings]
 
     def _only(self, label: str) -> SidecarPage | None:
         """The one sidecar page carrying ``label`` -- None where no page does,

@@ -930,6 +930,42 @@ from scriptor.reflow.tables import BREAK as TABLE_BREAK  # noqa: E402
 from scriptor.structure import MAX_MARKDOWN_DEPTH  # noqa: E402
 
 
+# What the body reconstruction saw of each heading it set: signs for and
+# against, filed under the heading's folded wording (the join the structure
+# sidecar reads them by). Filled by reconstruct_body, read by the render.
+HEADING_EVIDENCE: dict[str, list] = {}
+
+_OPENS_WITH_CLOSING = re.compile(r"^[)\]}.,;:]")
+# A sentence left open: the paragraph above ends on a small letter, a comma or
+# a hyphen. A title, a page number or a name at its end says nothing either way.
+_SENTENCE_OPEN = re.compile(r"(?:[a-zà-ÿß]|[,\-–])$")
+
+
+def _heading_evidence(text: str, *, marked: bool, placed: int | None, page,
+                      page_top: bool, after_blank: bool, above: str | None) -> list:
+    """Signs for and against one heading line (structure.Witness)."""
+    from scriptor.structure import Witness
+    out = []
+    if placed is None:
+        out.append(Witness("typography", "set apart from the text") if marked
+                   else Witness("numbered-line", "a numbered line, by its wording"))
+    if page_top:
+        out.append(Witness("page-top", "opens its page"))
+    label = getattr(page, "label", None)
+    if page_top and label and str(label).isdigit() and int(label) % 2 == 1:
+        out.append(Witness("recto", f"opens recto p. {label}"))
+    if after_blank:
+        out.append(Witness("after-blank", "the page before is empty"))
+    if _OPENS_WITH_CLOSING.match(text):
+        out.append(Witness("punctuation", "opens with closing punctuation", against=True))
+    if text.rstrip().endswith(","):
+        out.append(Witness("punctuation", "ends in a comma", against=True))
+    if above and not page_top and _SENTENCE_OPEN.search(above.rstrip()):
+        out.append(Witness("runs-on", "the paragraph above ends without closing its sentence",
+                           against=True))
+    return out
+
+
 def heading_level(line: str, *, marked: bool = False) -> int:
     """0 if not a heading, otherwise level 1-4.
 
@@ -993,6 +1029,37 @@ def _leading(text: str, deferred: set[str]) -> int:
     return k
 
 
+# How many lines of one page may be headings by their numbering alone. A
+# page that opens several such lines is a list -- notes, an index, the entries
+# of a prosopography ("2. AELIANUS. Christ aus Reims ...") -- not a run of
+# chapters. Only the text's own reading is overruled: a line the typesetter
+# set apart, or the placement judged, keeps its verdict.
+NUMBERED_PER_PAGE = 1
+SHORT_TITLE = 0.7   # of the page's longest line
+
+
+def _numbered_list(lines: list[str]) -> int:
+    """The page's full measure where it sets more numbered lines than headings
+    ever stand on one, else 0."""
+    k = 0
+    for ln in lines:
+        text, marked, placed = read_mark(ln.rstrip())
+        if not marked and placed is None and heading_level(text.strip()) == 1:
+            k += 1
+    if k <= NUMBERED_PER_PAGE:
+        return 0
+    return max(len(read_mark(ln.rstrip())[0].strip()) for ln in lines)
+
+
+def _short_title(text: str, measure: int) -> bool:
+    """A numbered line on a list page that still reads as a section's title:
+    it stops well short of the measure and ends without punctuation ("3. Die
+    Herkunft Idas von Elsdorf", Wolf, among short sections). A note or an
+    entry ends in a full stop or a comma, or fills the line and runs on."""
+    text = text.rstrip()
+    return len(text) < SHORT_TITLE * measure and not re.search(r"[.,;:]$", text)
+
+
 def _level_of(text: str, marked: bool, placed: int | None) -> int:
     """The depth of a line: the placement's, where one judged it.
 
@@ -1020,6 +1087,7 @@ def reconstruct_body(
     """
     if audit is None:
         audit = {}
+    previous_blank = False
     paragraphs: list[str] = []
     para_footnotes: list[dict[FnKey, str]] = []
     # Per paragraph: which [N] occurrence (counted left to right, 0-based) belongs
@@ -1133,7 +1201,9 @@ def reconstruct_body(
         # but definitions, and skipping it skipped the rescue at its end too.
         # Baltrusch lost 33 pages of notes that way.
         if p.mode != "main" or (not p.body_lines and not p.footnotes and not p.notes_part):
+            previous_blank = not p.body_lines and not p.footnotes and not p.notes_part
             continue
+        after_blank, previous_blank = previous_blank, False
 
         # Note the page marker; insert it after any word left open. A page
         # without body has no word for it to stand before -- left pending, it
@@ -1158,6 +1228,7 @@ def reconstruct_body(
         paragraphs_before_page = len(paragraphs)
 
         n = len(p.body_lines)
+        listed = _numbered_list(p.body_lines)
         for i, ln in enumerate(p.body_lines):
             # Both marks travel with the line and never into the text: the one
             # the typesetter's measurements left, and the placement's verdict
@@ -1198,7 +1269,16 @@ def reconstruct_body(
                 if (lvl == 1 and placed is None and not marked and i + 1 < n
                         and _runs_on(stripped, read_mark(p.body_lines[i + 1])[0])):
                     lvl = 0
+                if (lvl == 1 and placed is None and not marked and listed
+                        and not _short_title(stripped, listed)):
+                    lvl = 0
                 if lvl > 0:
+                    from scriptor.reflow.outline import fold as _fold
+                    top = not any(read_mark(x)[0].strip() for x in p.body_lines[:i])
+                    above = paragraphs[last_text_para] if last_text_para is not None else None
+                    HEADING_EVIDENCE.setdefault(_fold(stripped), _heading_evidence(
+                        stripped, marked=marked, placed=placed, page=p, page_top=top,
+                        after_blank=after_blank and top, above=above))
                     place_marker_block()
                     cur_chunks.append(stripped)
                     end_paragraph(level=lvl)
@@ -1321,6 +1401,9 @@ def document_evidence(pages: list[Page], threshold: int, profile=None):
     """
     from scriptor.reflow.confidence import collect_evidence
 
+    # The whole-document pass is where a run's heading evidence starts afresh;
+    # the renders by group that follow only add what this pass already saw.
+    HEADING_EVIDENCE.clear()
     paras, fns, _occs, _levels = reconstruct_body(pages, threshold)
     pseudo = profile.pseudo_counts() if profile else None
     return collect_evidence(paras, [_local_view(f) for f in fns], pseudo=pseudo)
@@ -1844,7 +1927,8 @@ def heading_witness(witnesses: dict, node) -> list:
     from scriptor.reflow.outline import fold
 
     found = witnesses.get(fold(node.text)) or witnesses.get(fold(node.title))
-    return [found] if found else []
+    seen = HEADING_EVIDENCE.get(fold(node.text)) or HEADING_EVIDENCE.get(fold(node.title)) or []
+    return ([found] if found else []) + list(seen)
 
 
 # ----------------------------------------------------------------------

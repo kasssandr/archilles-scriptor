@@ -243,9 +243,16 @@ def region_for_epub_type(types: str | Iterable[str]) -> str | None:
 class Witness:
     """Who placed a node, and why. The vocabulary of ``source`` grows like
     the pagination's (spec §6.5): contents, outline, numbering, typography,
-    running-head; nav, heading-tag, epub-type. Unknown values pass through."""
+    running-head; nav, heading-tag, epub-type. Unknown values pass through.
+
+    Evidence adds up; no single sign decides (a heading may end in a full stop
+    or a question mark in one house style and not in another). ``against``
+    marks a sign that speaks against the line being a heading -- it opens with
+    closing punctuation, ends in a comma, continues a sentence left open above.
+    A consumer weighs the list; the producer records it."""
     source: str
     why: str = ""
+    against: bool = False
 
 
 @dataclass
@@ -536,6 +543,26 @@ class Structure:
     unplaced: list[dict] = field(default_factory=list)   # contents entries found on no page
     rejected: list[dict] = field(default_factory=list)   # lines declined, each with its reason
     version: int = SIDECAR_VERSION
+    evidence: int = 1   # 0: written before the sources listed signs for and against
+
+
+# Who may open a chapter. One strong witness suffices: the volume's own
+# division says so (contents, bookmarks, numbering scheme, running heads, the
+# EPUB's structure). Weak signs -- type, place on the page -- must come at
+# least WEAK_NEEDED together and with no sign against. Everything else is a
+# section title: it names its own stretch of text, not the chunks that follow
+# up to the next heading. Rather no chapter field than a wrong one.
+STRONG_WITNESSES = frozenset({"contents", "outline", "numbering", "running-head",
+                              "nav", "heading-tag", "epub-type"})
+WEAK_NEEDED = 2
+
+
+def bears_chapter(node: Node) -> bool:
+    """Whether the evidence the sidecar lists for ``node`` carries a chapter."""
+    pro = [w.source for w in node.sources if not w.against]
+    if any(s in STRONG_WITNESSES for s in pro):
+        return True
+    return len(set(pro)) >= WEAK_NEEDED and not any(w.against for w in node.sources)
 
 
 def structure_of(lines: Sequence[tuple[int, str]], table: SchemeTable, *,
@@ -566,7 +593,8 @@ def structure_of(lines: Sequence[tuple[int, str]], table: SchemeTable, *,
 def describe(structure: Structure) -> str:
     """The metadata block's ``structure:`` line: one line, to be read."""
     depths = {n.depth for n in structure.headings}
-    first = Counter(n.sources[0].source for n in structure.headings if n.sources)
+    first = Counter(next(w.source for w in n.sources if not w.against)
+                    for n in structure.headings if any(not w.against for w in n.sources))
     by_source = ", ".join(f"{k} {s}" for s, k in first.most_common())
     return (f"{len(depths)} levels, chapters on level {structure.chapter_level}, "
             f"{len(structure.headings)} headings" + (f" ({by_source})" if by_source else ""))
@@ -575,7 +603,8 @@ def describe(structure: Structure) -> str:
 def _node_json(n: Node) -> dict:
     return {"depth": n.depth, "designator": n.designator, "scheme": n.scheme, "title": n.title,
             "page": n.page, "pos": n.pos, "anchor": n.anchor,
-            "sources": [{"source": w.source, "why": w.why} for w in n.sources],
+            "sources": [{"source": w.source, "why": w.why, **({"against": True} if w.against else {})}
+                        for w in n.sources],
             "region": n.region}
 
 
@@ -587,6 +616,9 @@ def render_structure_sidecar(structure: Structure, name: str) -> tuple[str, str]
         "chapter_level": structure.chapter_level,
         "schemes": [{"scheme": r.scheme, "depth": r.depth, "count": r.count}
                     for r in structure.schemes.rows],
+        # The sources list each heading's signs for and against (Witness.against);
+        # a consumer reading "evidence" knows an empty list means no sign at all.
+        "evidence": 1,
         "headings": [_node_json(n) for n in structure.headings],
         "unplaced": structure.unplaced,
         "rejected": structure.rejected,
@@ -598,11 +630,13 @@ def render_structure_sidecar(structure: Structure, name: str) -> tuple[str, str]
              "# Sources: contents = the contents entry's title was found on its page,",
              "# outline = the PDF's bookmarks, numbering = the scheme table placed it,",
              "# typography = size or weight, running-head = the head of a later page;",
-             "# nav, heading-tag, epub-type = the EPUB's own structure.",
+             "# nav, heading-tag, epub-type = the EPUB's own structure;",
+             "# numbered-line = a numbered line by its wording alone; page-top, recto,",
+             "# after-blank = where it stands. A leading − is a sign against the heading.",
              "", "## Tree"]
     for n in structure.headings:
         where = f"p. {n.page}" if n.page is not None else (n.anchor or "")
-        src = ", ".join(w.source for w in n.sources)
+        src = ", ".join(("−" if w.against else "") + w.source for w in n.sources)
         region = f"  [region: {n.region}]" if n.region else ""
         lines.append(f"{'  ' * (n.depth - 1)}{n.text}  — {where}  ({src}){region}".rstrip())
     lines += ["", "## Schemes"]
@@ -638,10 +672,12 @@ def read_structure_sidecar(master: str | Path) -> Structure | None:
         headings=[Node(depth=h["depth"], title=h["title"], designator=h.get("designator", ""),
                        scheme=h.get("scheme", ""), page=h.get("page"), pos=h.get("pos"),
                        anchor=h.get("anchor"),
-                       sources=[Witness(w["source"], w.get("why", "")) for w in h.get("sources", [])],
+                       sources=[Witness(w["source"], w.get("why", ""), bool(w.get("against")))
+                                for w in h.get("sources", [])],
                        region=h.get("region"))
                   for h in payload.get("headings", [])],
         unplaced=payload.get("unplaced", []),
         rejected=payload.get("rejected", []),
         version=version,
+        evidence=payload.get("evidence", 0),
     )
