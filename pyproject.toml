@@ -9,7 +9,7 @@ description = "PDF -> Markdown for scholarly prose, with footnotes still attache
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Tom Rauchenwald" }]
+authors = [{ name = "Thomas Radau" }]
 dependencies = [
     "pymupdf>=1.24",
     "charset-normalizer>=3.0",
