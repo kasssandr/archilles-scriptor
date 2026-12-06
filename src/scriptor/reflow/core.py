@@ -2811,6 +2811,22 @@ def _regions_and_notes(pages: list, fn_blocks: list, page_headers: list, cleaned
     return numbering
 
 
+def _note_order(pages: list, out_path: str) -> None:
+    """Stage 11b: every footnote number read against the volume's count
+    (reflow/noteorder.py). After the notes are read and the endnotes hung on
+    their pages, before anything is placed or counted for the calibration.
+    The changes are listed in ``<out>.noteorder.txt``."""
+    from scriptor.reflow import noteorder
+
+    order = noteorder.read_order(pages)
+    noteorder.apply(pages, order)
+    for line in noteorder.describe(pages, order):
+        print(line, file=sys.stderr)
+    op = Path(out_path)
+    op.with_suffix(op.suffix + ".noteorder.txt").write_text(
+        noteorder.details(pages, order), encoding="utf-8")
+
+
 def _calibrate(pages: list, ocr_profile):
     """Stage 12: the paragraph threshold over the main pages, and the glyph
     evidence for the footnote digits. Returns (threshold, evidence)."""
@@ -3039,6 +3055,7 @@ def _main(
         headings_by_pos)
     numbering = _regions_and_notes(
         pages, fn_blocks, page_headers, cleaned, sources, placement)
+    _note_order(pages, out_path)
     threshold, evidence = _calibrate(pages, ocr_profile)
     evidence.witness = image_witness(src, pages)
     return _render_and_write(pages, threshold, evidence, out_path, fmt, decisions,
