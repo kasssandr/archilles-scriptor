@@ -59,6 +59,7 @@ def _strings_are_similar(a: str, b: str, threshold: float = 0.85) -> bool:
 
 def _normalize_header_line(line: str) -> str:
     normalized = " ".join(line.split())
+    normalized = _OF_TOTAL.sub("", normalized)
     normalized = re.sub(r"^\d+\s*", "", normalized)
     normalized = re.sub(r"\s*\d+$", "", normalized)
     return normalized
@@ -76,11 +77,21 @@ def _normalize_header_line(line: str) -> str:
 _LEAD_PAGE_NUM = re.compile(r"^(\d{1,4})\s+\S")
 _TRAIL_PAGE_NUM = re.compile(r"\S\s+(\d{1,4})$")
 
+# A folio that names the page count beside the page: "3 of 18". Journals that
+# set the article as a document of its own print it so (MDPI under every
+# head: "Religions 2020, 11, 4      3 of 18"). The page is the first number;
+# the second is the same on every page and would otherwise be taken for the
+# folio, giving every page the label of the last.
+_OF_TOTAL = re.compile(r"(?:^|(?<=\s))(\d{1,4})\s+of\s+\d{1,4}(?=\s|$)")
+
 
 def _extract_edge_page_number(line: str) -> str | None:
     """Return the leading/trailing page-number digits of a header/footer line,
     or None if the line carries no edge number."""
     s = line.strip()
+    m = _OF_TOTAL.search(s)
+    if m and (m.start() == 0 or m.end() == len(s)):
+        return m.group(1)
     m = _LEAD_PAGE_NUM.match(s)
     if m:
         return m.group(1)

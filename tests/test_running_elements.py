@@ -58,6 +58,16 @@ def test_extract_trailing_edge_number():
     assert _extract_edge_page_number("WILHELM HEIL 147") == "147"
 
 
+def test_extract_the_page_of_a_folio_naming_the_page_count():
+    """MDPI heads every page "Religions 2020, 11, 4    3 of 18": the page is 3, not 18."""
+    assert _extract_edge_page_number("Religions 2020, 11, 4 3 of 18") == "3"
+    assert _extract_edge_page_number("3 of 18 Religions 2020, 11, 4") == "3"
+
+
+def test_an_of_inside_the_line_is_no_folio():
+    assert _extract_edge_page_number("Chapter 3 of 18 chapters in all") is None
+
+
 def test_extract_none_without_edge_number():
     assert _extract_edge_page_number("WILHELM HEIL") is None
     # A number in the middle is not a page number.

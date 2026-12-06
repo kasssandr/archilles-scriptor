@@ -421,3 +421,47 @@ def test_replaced_lines_carry_their_own_sizes_and_no_emphasis():
     assert page.sizes == [9.0, None, 9.0]
     assert page.indents == [40.0, None, None]
     assert page.emphases == [0, 0, 0]
+
+
+def _sized(text, x0, baseline, size, *, x1=None):
+    x1 = x1 if x1 is not None else x0 + 0.5 * size * len(text)
+    box = Box(x0, baseline - 0.75 * size, x1, baseline + 0.25 * size)
+    return Line(spans=[Span(text, box=box, size=size)], box=box, baseline=baseline)
+
+
+def test_a_note_number_raised_before_its_note_stays_on_the_note_line():
+    """MDPI: the number in 6pt, three points above the 8pt note's baseline.
+
+    Clustered on the baseline it was a line of its own, and the note lost the
+    number that opens it.
+    """
+    page = SourcePage(index=3, width=595.0, lines=[
+        _sized("2", 76.5, 721.3, 6.0, x1=79.5),
+        _sized("Biblical quotations herein follow the NKJV.", 90.7, 724.2, 8.0),
+        _sized("3", 76.5, 731.2, 6.0, x1=79.5),
+        _sized("Ancient Near Eastern influence upon Greek culture", 90.7, 734.1, 8.0),
+    ])
+    assert reconstruct(page).lines == [
+        "2 Biblical quotations herein follow the NKJV.",
+        "3 Ancient Near Eastern influence upon Greek culture",
+    ]
+
+
+def test_a_raised_number_behind_the_line_end_joins_it_at_the_right():
+    page = SourcePage(index=1, width=595.0, lines=[
+        _sized("Following the division, Homullus took over", 72.0, 473.7, 10.0, x1=400.0),
+        _sized("2", 401.0, 468.5, 7.0, x1=404.5),
+    ])
+    assert reconstruct(page).lines == ["Following the division, Homullus took over 2"]
+
+
+def test_a_number_of_body_size_or_far_above_stays_a_line_of_its_own():
+    """A folio over the text, a list number set in the text's own size."""
+    page = SourcePage(index=1, width=595.0, lines=[
+        _sized("18", 72.0, 40.0, 8.0, x1=82.0),            # far above: a folio
+        _sized("First line of the text on the page", 72.0, 60.0, 10.0),
+        _sized("4", 60.0, 72.0, 10.0, x1=65.0),            # same size: not raised
+        _sized("Another line of the text", 72.0, 74.0, 10.0),
+    ])
+    assert reconstruct(page).lines[0] == "18"
+    assert "4" in reconstruct(page).lines
