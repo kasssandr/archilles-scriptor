@@ -84,7 +84,10 @@ def test_an_opening_quote_does_not_take_the_anchor_along():
     ("after", "fr", "before"),
     ("before", "de", None),        # German allows both; which is which, only content says
     ("after", "de", None),
-    ("before", "it", None),        # no norm known: the original's stays
+    ("before", "nl", None),        # no norm known: the original's stays
+    ("german", "ru", "before"),
+    ("after", "es", None),         # Spanish and Italian allow both
+    ("before", "it", None),
     (None, "en", None),            # an older master: nothing to go by
 ])
 def test_a_translation_keeps_the_original_unless_its_language_forbids_it(original, lang, expected):
@@ -99,6 +102,7 @@ def test_asked_for_it_is_set():
     assert ns.resolve("after", None, "fr", translation=False) == "after"
     assert ns.resolve("target", "after", "fr", translation=False) == "before"
     assert ns.resolve("target", "after", "de", translation=True) is None
+    assert ns.resolve("target", "after", "es", translation=True) is None
     assert ns.resolve("original", "german", "en", translation=True) is None
     with pytest.raises(ValueError):
         ns.resolve("sideways", None, "en", translation=False)
