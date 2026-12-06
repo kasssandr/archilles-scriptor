@@ -75,6 +75,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory for intermediate page TXTs (default: <out>_pages next to output)",
     )
     a.add_argument(
+        "--witness-lang",
+        metavar="LANG",
+        default="eng",
+        help="Tesseract language for reading again, from the page image, the pages "
+             "that hold an orphaned footnote (default eng; 'none' reads nothing)",
+    )
+    a.add_argument(
         "--decisions",
         type=Path,
         default=None,
@@ -298,6 +305,7 @@ def _dispatch(args, parser) -> int:
         pipeline.run_all(
             args.pdf, args.out, args.format, args.pages_dir, args.decisions,
             args.ocr_profile, args.chunking, ocr_lang=args.ocr,
+            witness_lang=None if args.witness_lang == "none" else args.witness_lang,
         )
     elif args.cmd == "prepared":
         from scriptor.reflow.prepared import convert_file

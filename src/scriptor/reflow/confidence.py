@@ -107,6 +107,10 @@ class GlyphEvidence:
 
     counts: Counter = field(default_factory=Counter)          # (digit, glyph) -> seen here
     pseudo: dict[tuple[int, str], float] = field(default_factory=dict)
+    # The page image, read a second time where the text layer left orphans
+    # (``reflow/witness.py``). Like the profile an explicit input: it is read
+    # from the page directory, so the same pages give the same candidates.
+    witness: object = None
 
     def count(self, digit: int, glyph: str) -> int:
         """What *this document* shows. The honest number to report to a reader."""
@@ -158,6 +162,11 @@ class Candidate:
     span: tuple[int, int]   # (start, end) offsets in the paragraph text
     context: str = ""       # surrounding text, so a human can find the spot
     seen: int = 0           # times this glyph stood for this digit in the document
+    # A candidate from the page image has no glyph of the confusion table
+    # (``char`` is empty); its ``span`` covers what the text layer set where
+    # the mark is, often nothing. ``shown`` is what the image reading made of
+    # the mark, for the reader of the flags.
+    shown: str = ""
 
 
 @dataclass
@@ -167,6 +176,7 @@ class FootnoteAnnotation:
     confidence_class: str   # "suggested" | "guessed" | "orphan"
     candidates: list[Candidate] = field(default_factory=list)
     scope: str = "page"
+    physical: int | None = None   # the page the footnote is printed on, if known
 
 
 def score_candidate(
@@ -336,6 +346,9 @@ def analyse_paragraph(
         if end < start:
             continue
         cands = find_candidates(para[start:end], start, num, T, ev)
+        if not cands and ev.witness is not None:
+            # The text layer has nothing there; the page image may.
+            cands = ev.witness.candidates(para[start:end], start, num)
         for c in cands:
             c.context = _context(para, c.span)
         cls = classify(cands, T, dominance=ev.informed(num))
@@ -405,11 +418,11 @@ def annotate_paragraph(
                 insertions.append((present[upper], f"[?FN:{a.fn_num}]"))
         elif a.confidence_class == "suggested":
             c = a.candidates[0]
-            insertions.append((c.span[1], f"[?FN:{a.fn_num}|{c.char}]"))
+            insertions.append((c.span[1], f"[?FN:{a.fn_num}|{c.char or c.shown}]"))
         else:  # guessed: one flag per candidate, at its own position
             for c in a.candidates:
                 insertions.append(
-                    (c.span[1], f"[??FN:{a.fn_num}|{c.char}:{c.confidence:.1f}]")
+                    (c.span[1], f"[??FN:{a.fn_num}|{c.char or c.shown}:{c.confidence:.1f}]")
                 )
 
     out = para
@@ -428,11 +441,20 @@ class Annotator:
 
     def annotate(
         self, para: str, fns: dict[int, str], evidence: GlyphEvidence | None = None,
-        page: str = "",
+        page: str = "", physical: dict[int, int] | None = None,
     ) -> str:
+        """``physical`` maps a printed number of this paragraph to the page it is
+        printed on, where that is one page; it lets a caller read that page again."""
         out, anns = annotate_paragraph(para, fns, self.T, evidence, page)
+        for a in anns:
+            a.physical = (physical or {}).get(a.fn_num)
         self.annotations.extend(anns)
         return out
+
+    def orphan_pages(self) -> list[int]:
+        """The pages that hold an orphan, for a second reading of their image."""
+        return sorted({a.physical for a in self.annotations
+                       if a.confidence_class == "orphan" and a.physical is not None})
 
 
 def render_audit(
@@ -464,7 +486,8 @@ def render_audit(
 
     for a in sorted(annotations, key=_order):
         if a.candidates:
-            cand = ", ".join(f"{c.char}:{c.confidence:.1f} ({c.reason})" for c in a.candidates)
+            cand = ", ".join(f"{c.char or c.shown}:{c.confidence:.1f} ({c.reason})"
+                             for c in a.candidates)
         else:
             cand = "no candidate; kept as a hanging reference at the end of the paragraph"
         lines.append(f"p. {a.page}: FN {a.fn_num} [{a.confidence_class}]  ->  {cand}")
