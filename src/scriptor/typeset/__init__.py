@@ -91,6 +91,7 @@ class Report:
     tried: list[tuple[float, float]] = field(default_factory=list)  # (size, share)
     flow: bool = False                   # set without the source's pages
     missing_images: list[str] = field(default_factory=list)  # named, not found, left out
+    note_style: dict | None = None       # {"original": …, "set": …} (scriptor.notestyle)
 
     @property
     def overflow_share(self) -> float:
@@ -98,8 +99,10 @@ class Report:
 
     def text(self) -> str:
         per = PROFILES[self.profile]["per_page"]
+        from scriptor.notestyle import report
+
         missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
-                   if self.missing_images else [])
+                   if self.missing_images else []) + report(self.note_style)
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
                               f"Profile: {self.profile}, flowing, type {self.size:g} pt",
@@ -286,7 +289,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             size: float | None = None, title_page: bool = True,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
             source_pages: str | Path | None = None,
-            original: str | Path | None = None) -> Report:
+            original: str | Path | None = None, note_style: str = "auto") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -299,6 +302,10 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     ``source_pages`` is the pagination sidecar (spec §6.3) that says which
     page of the source PDF carries which label; by default the master's own.
     A translation has none of its own and is given its original's.
+
+    ``note_style`` says on which side of the punctuation the note numbers
+    stand (``scriptor.notestyle``): by default the original's, unless the
+    language the volume is set in forbids it.
     """
     import pypdf
 
@@ -309,7 +316,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     if marks not in ("inline", "margin"):
         raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
     master, out = Path(master), Path(out)
-    model = document_model(master, flow=flow)
+    model = document_model(master, flow=flow, note_style=note_style, lang=lang)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     if lang:
         model["meta"]["lang"] = lang
@@ -386,13 +393,14 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         writer.write(fh)
     return Report(pdf=out, pages=total, source_pages=0 if flow else len(pmarks),
                   overflow=overflow, profile=profile, size=s, tried=tried,
-                  flow=flow, missing_images=model["missing_images"])
+                  flow=flow, missing_images=model["missing_images"],
+                  note_style=model["meta"].get("note_style"))
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
          check: bool = False, source_pages: Path | None = None,
-         original: Path | None = None) -> int:
+         original: Path | None = None, note_style: str = "auto") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -403,7 +411,8 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
     out = out or Path.cwd() / (f"{src.stem}.{profile}{'.flow' if flow else ''}"
                                f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
-                     marks=marks, source_pages=source_pages, original=original)
+                     marks=marks, source_pages=source_pages, original=original,
+                     note_style=note_style)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept

@@ -35,6 +35,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
+from scriptor import notestyle
 from scriptor.document import DEF_RE, load_bundle, parse_prepared
 from scriptor.reflow.regions import read_metadata_block
 
@@ -682,10 +683,14 @@ def _definitions_to_end(text: str) -> str:
             + "\n\n".join(m.group(0).rstrip() for m in defs) + "\n")
 
 
-def document_model(master: str | Path, *, flow: bool = False) -> dict:
+def document_model(master: str | Path, *, flow: bool = False, note_style: str = "auto",
+                   lang: str | None = None) -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
     With ``flow`` the blocks run on without the source's pages (``_flow``).
+    ``note_style`` says on which side of the punctuation the note numbers are
+    set (``scriptor.notestyle.resolve``); ``lang``, where the caller sets one,
+    is the language whose norm decides it.
     """
     master = Path(master)
     bundle = load_bundle(master)
@@ -696,6 +701,13 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
         text = master.read_text(encoding="utf-8")
         metadata, known = read_metadata_block(text) or {}, None
     doc = parse_prepared(_definitions_to_end(text))
+    original_style = notestyle.declared(metadata)
+    spoken = language(doc.body, metadata)
+    stated = (metadata.get("language") or "").split("-")[0].lower()
+    set_style = notestyle.resolve(note_style, original_style, lang or spoken,
+                                  translation=bool(stated) and stated != spoken)
+    if set_style:
+        doc = parse_prepared(_definitions_to_end(notestyle.convert(text, set_style)))
     sidecar = _notes_sidecar(master)
 
     inline = _Inline(known)
@@ -765,6 +777,7 @@ def document_model(master: str | Path, *, flow: bool = False) -> dict:
             "format_version": metadata.get("format_version", ""),
             "master": master.name,
             "flow": flow,
+            "note_style": {"original": original_style, "set": set_style},
         },
         "imprint": imprint,
         "blocks": blocks,

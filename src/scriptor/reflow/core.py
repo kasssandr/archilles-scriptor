@@ -1952,8 +1952,16 @@ def render_book(
     # want the bare text (golden comparisons, the TXT profile) pass nothing.
     if fmt == "md" and chunking_strategy is not None:
         from scriptor.reflow.regions import render_metadata_block
+        from scriptor import notestyle
+
         line = structure(result, depths) if structure is not None else None
-        result = (render_metadata_block(chunking_strategy, pagination, line)
+        # The anchors the print placed, not the producer: a hanging reference
+        # stands where the rule of §4.3 put it, which says nothing of the volume.
+        hanging = {nid for nid, _page, _num, synthetic in state.get("notes", []) if synthetic}
+        first_def = re.search(r"^\[\^\d+\]:", result, re.MULTILINE)
+        body = result[:first_def.start()] if first_def else result
+        style = notestyle.describe(notestyle.measure(body, hanging))
+        result = (render_metadata_block(chunking_strategy, pagination, line, style)
                   + "\n\n" + result)
     return result + "\n", audit
 
