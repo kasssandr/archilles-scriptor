@@ -390,6 +390,27 @@ def _plain(runs: list[dict]) -> str:
     return "".join(r["s"] for r in runs if r["t"] == "text").strip()
 
 
+# A running head holds one line: a longer title gives its main title (before
+# a colon or a full stop), and what is still too long is cut at a word.
+HEAD_MAX = 60
+
+
+def running_head(title: str) -> str:
+    """The short form of ``title`` a running head carries. A bracket at its
+    end without a figure in it is a note on the file ("(mit Übersetzungen)",
+    "(de)"), not part of the title; one with figures ("(1150–1250)") is."""
+    s = " ".join(title.split())
+    s = re.sub(r"\s*\([^()\d]*\)$", "", s) or s
+    if len(s) > HEAD_MAX:
+        main = re.split(r"(?<=\w)[:.] ", s, maxsplit=1)[0]
+        if len(main) >= 8:
+            s = main
+    if len(s) > HEAD_MAX:
+        cut = s[:HEAD_MAX].rsplit(" ", 1)[0].rstrip(",;:–— ")
+        s = cut + " …"
+    return s
+
+
 def _key(s: str | None) -> str:
     return re.sub(r"\W+", " ", (s or "").casefold()).strip()
 
@@ -787,6 +808,9 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     blocks = _pull_pages_before_headings(blocks)
     missing_images = _place_images(blocks, master)
     _level_headings(blocks)
+    for b in blocks:
+        if b["t"] == "heading" and b["depth"] == 1:
+            b["short"] = running_head(_plain(b["runs"]))
 
     lang = language(doc.body, metadata)
     title = metadata.get("title") or master.stem
@@ -838,6 +862,12 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             "flow": flow,
             "note_style": {"original": original_style, "set": set_style},
             "additions": len(added_notes),
+            "short_title": running_head(title),
+            # The left-hand head: the volume's title, or for an essay -- a text
+            # of one chapter at most -- its author, as journals set it.
+            "verso": (running_head(author) if author and sum(
+                b["t"] == "heading" and b["depth"] == 1 for b in blocks) <= 1
+                else running_head(title)),
         },
         "imprint": imprint,
         "blocks": blocks,

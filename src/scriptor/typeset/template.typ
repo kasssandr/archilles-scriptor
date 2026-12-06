@@ -46,12 +46,42 @@
 
 #let next-page() = if even and not flow { pagebreak(to: "odd") } else { pagebreak() }
 
+// Is physical page `p` a left-hand page? A tablet's a/b pages are shown odd
+// on the left; a book's odd pages are rectos, on the right.
+#let left-page(p) = if even and not flow { calc.odd(p) } else { calc.even(p) }
+
+// The running head: the volume's title on the left-hand page (an essay's
+// author), the chapter in force on the right, with a fine rule beneath, at the outer edge. Not in the
+// front matter, and not on a page that opens a chapter: its head says it.
+#let running-head(p) = {
+  let start = query(<textstart>)
+  if start.len() == 0 or p < start.first().location().page() { return none }
+  let chapters = query(<chap>)
+  if chapters.any(c => c.location().page() == p) { return none }
+  let before = chapters.filter(c => c.location().page() < p)
+  let chapter = if before.len() > 0 { before.last().value } else { "" }
+  let on-left = left-page(p)
+  let words = if on-left { doc.meta.at("verso", default: doc.meta.short_title) }
+    else if chapter == "" { doc.meta.short_title } else { chapter }
+  if words == "" { return none }
+  set text(size: prof.folio * 1pt, hyphenate: false)
+  set par(first-line-indent: 0pt, justify: false)
+  block(width: 100%, inset: (bottom: 0.35em), stroke: (bottom: 0.4pt),
+        align(if on-left { left } else { right },
+          // A title in capitals throughout is set in small capitals: no guess at
+          // its case, and no shouting at the head of every page.
+          if upper(words) == words { smallcaps(lower(words)) } else { emph(words) }))
+}
+
 #set document(title: doc.meta.title, author: if doc.meta.author != "" { doc.meta.author } else { () })
 #set page(
   width: prof.width * 1mm,
   height: if prof.at("auto_height", default: false) { auto } else { prof.height * 1mm },
   margin: (top: prof.top * 1mm, bottom: prof.bottom * 1mm,
            inside: prof.inside * 1mm, outside: prof.outside * 1mm),
+  header: context {
+    if prof.at("running_heads", default: false) { running-head(here().page()) }
+  },
   footer: context {
     let l = folio-of(here().page())
     if l != none { align(center, text(size: prof.folio * 1pt, l)) }
@@ -181,6 +211,7 @@
       started = true
       if (prof.title_page and not title-image) or b.front { pagebreak(weak: true, to: "odd") }
       if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
+      [#metadata(none) <textstart>]
     } else if b.t == "page" {
       if not b.at("first", default: false) { next-page() }
       context [#metadata((label: b.label, page: here().page())) <pmark>]
@@ -196,6 +227,7 @@
       outline(title: none, depth: 2)
     } else if b.t == "heading" {
       if flow and started and b.depth == 1 { pagebreak(weak: true) }
+      if b.depth == 1 [#metadata(b.at("short", default: "")) <chap>]
       heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true), runs(b.runs))
     } else if b.t == "para" {
       if b.at("cont", default: false) {

@@ -541,3 +541,17 @@ def test_the_synopse_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_p
     assert heights[1] > 2 * heights[0]
     # Which page of the source PDF each label stands for, from the sidecar.
     assert json.loads(reader.metadata["/ScriptorSourcePages"]) == [["1", 1], ["2", 2], ["3", 3]]
+
+
+def test_a_running_head_carries_the_main_title_cut_at_a_word():
+    from scriptor.typeset.model import running_head
+
+    assert running_head("Gesta Karoli") == "Gesta Karoli"
+    assert running_head("Die Nobilität der Kaiserzeit (mit Übersetzungen)") ==         "Die Nobilität der Kaiserzeit"
+    assert running_head("Das Reich (1150–1250)") == "Das Reich (1150–1250)"
+    long = ("Die Nobilität der Kaiserzeit: Eine Untersuchung über die Zusammensetzung "
+            "der herrschenden Klasse")
+    assert running_head(long) == "Die Nobilität der Kaiserzeit"
+    words = " ".join(["Wort"] * 20)
+    cut = running_head(words)
+    assert cut.endswith(" …") and len(cut) <= 62 and "Wor …" not in cut

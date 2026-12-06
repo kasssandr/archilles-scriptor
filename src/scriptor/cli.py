@@ -237,6 +237,10 @@ def build_parser() -> argparse.ArgumentParser:
                  "translation into English sets them after, into French before; German "
                  "allows both); original: as the master has them; target: the norm of the "
                  "language set in; after / before: that, throughout")
+    ts.add_argument("--no-running-heads", action="store_true",
+                    help="leave the head of the page empty (by default the volume's title "
+                         "stands on the left-hand page, the chapter on the right; not in the "
+                         "synopse profile)")
     ts.add_argument("--check", action="store_true",
                     help="accept the PDF by PdfCraft's accessibility check (pdfcraft-cli on the "
                          "PATH or in PDFCRAFT_CLI); exit 1 if it fails")
@@ -415,7 +419,8 @@ def _dispatch(args, parser) -> int:
                             not args.no_title_page, args.lang, flow=args.flow,
                             marks=args.marks, check=args.check,
                             source_pages=args.source_pages, original=args.original,
-                            note_style=args.note_style, added=args.additions)
+                            note_style=args.note_style, added=args.additions,
+                            running_heads=not args.no_running_heads)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
         return epub.main(args.src, args.out, args.lang, args.note_style, args.additions)
