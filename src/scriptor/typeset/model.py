@@ -36,6 +36,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from scriptor import notestyle
+from scriptor.typeset import additions
 from scriptor.document import DEF_RE, load_bundle, parse_prepared
 from scriptor.reflow.regions import read_metadata_block
 
@@ -85,11 +86,37 @@ class _Inline:
     """Turns one stretch of Markdown into runs, keeping emphasis across calls
     so that a paragraph cut at a page marker keeps its italics running."""
 
-    def __init__(self, known_labels: set[str] | None, pages: bool = True) -> None:
+    def __init__(self, known_labels: set[str] | None, pages: bool = True,
+                 additions: dict | None = None) -> None:
         self.known = known_labels
         self.pages = pages
         self.italic = False
         self.bold = False
+        # Where given, a translation added to the text (``additions``) becomes
+        # a note of its own series, kept here under "x1", "x2" …; else it
+        # stays in the text as the master has it.
+        self.additions = additions
+
+    def runs(self, text: str) -> list[dict]:
+        if self.additions is None:
+            return self._runs(text)
+        out: list[dict] = []
+        pos = 0
+        for start, content, end in additions.find(text):
+            if additions.short(text[pos:start], text[content:end - 1]):
+                continue
+            out.extend(self._runs(text[pos:start]))
+            if out and out[-1]["t"] == "text":
+                out[-1]["s"] = out[-1]["s"].rstrip()
+                if not out[-1]["s"]:
+                    out.pop()
+            nid = f"x{len(self.additions) + 1}"
+            inner = _Inline(self.known, pages=False)
+            self.additions[nid] = _trim(inner.runs(text[content:end - 1]))
+            out.append({"t": "note", "id": nid})
+            pos = end
+        out.extend(self._runs(text[pos:]))
+        return out
 
     def _text(self, out: list[dict], s: str) -> None:
         if not s:
@@ -119,7 +146,7 @@ class _Inline:
         else:
             out.append(run)
 
-    def runs(self, text: str) -> list[dict]:
+    def _runs(self, text: str) -> list[dict]:
         out: list[dict] = []
         pos = 0
         for m in INLINE_RE.finditer(text):
@@ -683,15 +710,45 @@ def _definitions_to_end(text: str) -> str:
             + "\n\n".join(m.group(0).rstrip() for m in defs) + "\n")
 
 
+def _letter_additions(blocks: list[dict]) -> dict[str, str]:
+    """The letter every added translation is printed with: a, b, c, counted
+    afresh on every page of the source, in reading order."""
+    printed: dict[str, str] = {}
+    count = 0
+
+    def walk(node) -> None:
+        nonlocal count
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            if node.get("t") == "page":
+                count = 0
+            elif node.get("t") == "note" and str(node.get("id", "")).startswith("x"):
+                count += 1
+                printed[node["id"]] = additions.letter(count)
+            for value in node.values():
+                if isinstance(value, (list, dict)):
+                    walk(value)
+
+    walk(blocks)
+    return printed
+
+
 def document_model(master: str | Path, *, flow: bool = False, note_style: str = "auto",
-                   lang: str | None = None) -> dict:
+                   lang: str | None = None, added: str = "notes") -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
     With ``flow`` the blocks run on without the source's pages (``_flow``).
     ``note_style`` says on which side of the punctuation the note numbers are
     set (``scriptor.notestyle.resolve``); ``lang``, where the caller sets one,
-    is the language whose norm decides it.
+    is the language whose norm decides it. ``added`` says where translations
+    added to the text go (``additions``): ``notes`` gives them a lettered
+    series of their own, short phrases kept in the text; ``inline`` leaves
+    them all where the master has them.
     """
+    if added not in additions.MODES:
+        raise ValueError(f"unknown mode {added!r} for additions (known: {', '.join(additions.MODES)})")
     master = Path(master)
     bundle = load_bundle(master)
     if bundle is not None:
@@ -710,7 +767,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         doc = parse_prepared(_definitions_to_end(notestyle.convert(text, set_style)))
     sidecar = _notes_sidecar(master)
 
-    inline = _Inline(known)
+    added_notes: dict[str, list] = {}
+    inline = _Inline(known, additions=added_notes if added == "notes" else None)
     blocks: list[dict] = []
     for m in BLOCK_RE.finditer(doc.body):
         block = m.group(0)
@@ -726,6 +784,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         # Emphasis does not run on over a block boundary: an unclosed "*" is a
         # stray asterisk, not italics for the rest of the book.
         inline.italic = inline.bold = False
+    printed = _letter_additions(blocks)
     blocks = _pull_pages_before_headings(blocks)
     missing_images = _place_images(blocks, master)
     _level_headings(blocks)
@@ -757,7 +816,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     placed = {b["id"] for b in blocks if b["t"] == "endnote"}
     anchored = _mark_back(blocks, placed)
 
-    notes = {}
+    notes = {nid: {"printed": printed.get(nid, "*"), "end": False, "back": False,
+                   "added": True, "runs": runs} for nid, runs in added_notes.items()}
     note_inline = _Inline(known, pages=False)
     for fn in doc.footnotes:
         note_inline.italic = note_inline.bold = False
@@ -778,6 +838,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             "master": master.name,
             "flow": flow,
             "note_style": {"original": original_style, "set": set_style},
+            "additions": len(added_notes),
         },
         "imprint": imprint,
         "blocks": blocks,
