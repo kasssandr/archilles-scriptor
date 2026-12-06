@@ -92,7 +92,7 @@ def load(src_dir: str | Path) -> dict[int, SourcePage]:
     if not folder.is_dir():
         return {}
     pages = {}
-    for path in sorted(folder.glob("*.json")):
+    for path in sorted(folder.glob("[0-9]" * 8 + ".json")):  # not asked.json
         page = loads(path.read_text(encoding="utf-8"))
         pages[page.index] = page
     return pages
@@ -341,6 +341,29 @@ def _reach(folded: str, key: str, *, joined: bool) -> int | None:
     return None
 
 
+def _edits(a: str, b: str) -> int:
+    """Levenshtein distance, for short words."""
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def _near_reach(folded: str, key: str) -> int | None:
+    """Like ``_reach``, for a word the layer misread by at most two
+    characters: how much of the token it takes up, or None."""
+    best = None
+    for length in range(max(1, len(key) - 2), len(key) + 3):
+        if length > len(folded) or len(folded) - length > 3:
+            continue
+        d = _edits(key, folded[:length])
+        if d <= 2 and (best is None or d < best[0]):
+            best = (d, length)
+    return best[1] if best else None
+
+
 def _cut(tok: str, length: int) -> int:
     """The offset in ``tok`` behind its first ``length`` folded characters and
     the punctuation that closes them -- where a marker behind that word goes."""
@@ -417,7 +440,8 @@ class ImageWitness:
             # as part of a number: that could be text.
             tail = tok[cut:]
             end = cut + len(tail) if tail and len(tail) <= 3 and (
-                not any(c.isalpha() for c in tail)
+                placed.sure == "asked"
+                or not any(c.isalpha() for c in tail)
                 or tail.translate(GLUED_DIGITS).isdigit()) else cut
             shown = "".join(c for c in placed.read if c not in "]:") or "?"
             out.append(Candidate(char="", confidence=CONFIDENCE[sure],
@@ -444,8 +468,20 @@ def _locate(placements: list[Placement], tokens: list[tuple[int, int, str]],
         # that opens its line on the image may be the end of a word divided
         # there, which the text joins again ("titu-" + "lus," = "titulus,").
         reach = {i: _reach(f, key, joined=not placed.before) for i, f in enumerate(folded)}
+        # A model names the printed word whole, so what the layer adds to it
+        # is the mark misread ("urnam" for "urna¹⁹⁶"); the engine's word may be
+        # a fragment ("ov" of "over"), and is never cut inside.
+        whole = placed.sure == "asked"
         hits = [i for i, r in reach.items()
-                if r is not None and not _inside_word(tokens[i][2], r)]
+                if r is not None and (whole or not _inside_word(tokens[i][2], r))]
+        if not hits and whole and len(key) >= 6 and key.isalpha():
+            # The layer misread the word itself ("dementia" for "clementia"):
+            # a near spelling, held to a neighbour below.
+            reach = {i: _near_reach(f, key) for i, f in enumerate(folded)}
+            hits = [i for i, r in reach.items() if r is not None]
+            fuzzy = True
+        else:
+            fuzzy = False
         prev = fold(placed.before)[-5:]
         nxt = fold(placed.following)[:5]
 
@@ -460,9 +496,15 @@ def _locate(placements: list[Placement], tokens: list[tuple[int, int, str]],
         # neighbour the image shows (at a line's end there is none). Where
         # the word stands more than once, the place where more of them agree
         # wins; a tie says nothing.
+        # Where no neighbour is known (a model may not name them), a word that
+        # stands once is enough; a number, or a near spelling, never is.
+        alone = len(hits) == 1 and not key.isdigit() and not fuzzy
+
         def agreed(i):
             sides = [ok(i) for want, ok in ((prev, left), (nxt, right)) if want]
-            if not sides or not (all(sides) if key.isdigit() else any(sides)):
+            if not sides:
+                return 1 if alone else 0
+            if not (all(sides) if key.isdigit() else any(sides)):
                 return 0
             return sum(sides)
 

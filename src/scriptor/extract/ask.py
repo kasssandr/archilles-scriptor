@@ -72,7 +72,7 @@ SCHEMA = {
             "word": {"type": "STRING"},
             "after": {"type": "STRING"},
         },
-        "required": ["image", "note", "word"],
+        "required": ["image", "note", "before", "word", "after"],
     },
 }
 

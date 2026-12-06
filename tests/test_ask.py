@@ -133,3 +133,41 @@ def test_engine_and_model_disagreeing_are_both_offered_as_unsure():
 def test_the_model_confirmed_by_the_number_the_layer_glued_on_is_placed():
     [cand] = w.ImageWitness({}, _model()).candidates("dated to 610.23 twenty", 0, 23)
     assert cand.reason == "page-image-agreed"
+
+
+def test_the_answers_beside_the_readings_are_not_read_as_a_page(tmp_path):
+    pdf, pages = _book(tmp_path)
+    (pages / "image").mkdir()
+    (pages / "image" / "00000002.json").write_text(
+        (pages / "00000002.json").read_text(encoding="utf-8"), encoding="utf-8")
+    ask.ask(pdf, pages, [(1, 23)], key="k", post=Stand([]))
+    assert list(w.load(pages)) == [2]
+
+
+def test_what_the_layer_glued_to_the_models_word_is_the_mark():
+    """The layer read the raised 196 as an "m": "urnam". The model saw "urna"."""
+    model = {7: [w.Placement(196, "urna", "nobilis", "und", "196", "asked")]}
+    text = "Die nobilis urnam und die Laudatio"
+    [cand] = w.ImageWitness({}, model).candidates(text, 0, 196)
+    assert text[cand.span[0]:cand.span[1]] == "m"
+    # the engine's word is not trusted that far: it may be a fragment
+    engine = {7: [w.Placement(196, "urna", "nobilis", "und", "®", "counted")]}
+    assert w.ImageWitness(engine).candidates(text, 0, 196) == []
+
+
+def test_a_model_word_without_neighbours_counts_where_it_stands_once():
+    model = {7: [w.Placement(45, "(sacerdos):", "", "", "45", "asked")]}
+    [cand] = w.ImageWitness({}, model).candidates("Bischof (sacerdos);^ lectus caelesti", 0, 45)
+    assert cand.reason == "page-image-asked"
+    twice = "Bischof (sacerdos); lectus sacerdos. Diese"
+    assert w.ImageWitness({}, model).candidates(twice, 0, 45) == []
+
+
+def test_a_word_the_layer_misspelt_is_found_with_a_neighbour():
+    model = {7: [w.Placement(26, "clementia,", "bundene", "", "26", "asked")]}
+    text = "und die mit ihr verbundene dementia,2* ebenso wie"
+    [cand] = w.ImageWitness({}, model).candidates(text, 0, 26)
+    assert text[cand.span[0]:cand.span[1]] == "2*"
+    # without a neighbour, a near spelling is not enough
+    model = {7: [w.Placement(26, "clementia,", "", "", "26", "asked")]}
+    assert w.ImageWitness({}, model).candidates(text, 0, 26) == []
