@@ -52,13 +52,13 @@ PROFILES: dict[str, dict] = {
         "per_page": 1, "width": 150, "height": 225,
         "top": 20, "bottom": 24, "inside": 22, "outside": 18,
         "size": 10.5, "min_size": 9.0, "note": 8.5, "folio": 8.5,
-        "leading": 0.58, "indent": 1.2, "parity": True,
+        "leading": 0.58, "indent": 1.2, "parity": True, "running_heads": True,
     },
     "tablet": {
         "per_page": 2, "width": 120, "height": 160,
         "top": 12, "bottom": 16, "inside": 12, "outside": 12,
         "size": 11.5, "min_size": 10.0, "note": 9.5, "folio": 8.5,
-        "leading": 0.62, "indent": 1.2,
+        "leading": 0.62, "indent": 1.2, "running_heads": True,
     },
     # Half a tablet held sideways, beside the original; the height follows
     # the page's text, so the size need not be fitted.
@@ -297,7 +297,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
             source_pages: str | Path | None = None,
             original: str | Path | None = None, note_style: str = "auto",
-            added: str = "notes") -> Report:
+            added: str = "notes", running_heads: bool = True) -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -314,7 +314,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     ``note_style`` says on which side of the punctuation the note numbers
     stand (``scriptor.notestyle``): by default the original's, unless the
     language the volume is set in forbids it. ``added`` says where translations
-    added to the text go (``typeset.additions``).
+    added to the text go (``typeset.additions``). ``running_heads`` sets the
+    volume's title and the chapter at the head of the page, where the profile
+    has room for them.
     """
     import pypdf
 
@@ -327,6 +329,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     master, out = Path(master), Path(out)
     model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
+    prof["running_heads"] = running_heads and prof.get("running_heads", False)
     if lang:
         model["meta"]["lang"] = lang
     model["provenance"] = _provenance(model, profile)
@@ -410,7 +413,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
          check: bool = False, source_pages: Path | None = None,
-         original: Path | None = None, note_style: str = "auto", added: str = "notes") -> int:
+         original: Path | None = None, note_style: str = "auto", added: str = "notes",
+         running_heads: bool = True) -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -422,7 +426,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
                                f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks, source_pages=source_pages, original=original,
-                     note_style=note_style, added=added)
+                     note_style=note_style, added=added, running_heads=running_heads)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept
