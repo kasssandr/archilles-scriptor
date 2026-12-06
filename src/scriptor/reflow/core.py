@@ -1389,6 +1389,39 @@ def _local_view(fns: dict[FnKey, str]) -> dict[int, str]:
     return {num: text for (_pg, num), text in fns.items()}
 
 
+def _physical_view(fns: dict[FnKey, str], pages: list[Page]) -> dict[int, int]:
+    """A printed footnote number of a paragraph -> the physical page it is
+    printed on. A number that two pages of the paragraph print is left out:
+    which page holds the lost marker is then not known."""
+    seen: dict[int, set[int]] = {}
+    for pos, num in fns:
+        if 0 <= pos < len(pages):
+            seen.setdefault(num, set()).add(pages[pos].index)
+    return {num: next(iter(idx)) for num, idx in seen.items() if len(idx) == 1}
+
+
+def image_witness(src: Path, pages: list[Page]):
+    """The second readings in ``<src>/image/`` as a witness for orphaned
+    footnote markers, or None where there are none (reflow/witness.py)."""
+    from scriptor.reflow import witness as witness_mod
+
+    images = witness_mod.load(src)
+    asked = witness_mod.load_asked(src)
+    if not images and not asked:
+        return None
+    info = {p.index: (sorted(p.footnotes), "\n".join(p.body_lines))
+            for p in pages if p.index in images}
+    found = witness_mod.ImageWitness.build(images, info, asked)
+    if images:
+        placed = sum(len(v) for v in found.placements.values())
+        print(f"Page image: {plural(len(images), 'page')} read again, "
+              f"{plural(placed, 'raised mark')} paired with a footnote", file=sys.stderr)
+    if asked:
+        print(f"Page image: {plural(sum(map(len, asked.values())), 'answer')} of a vision "
+              f"model on {plural(len(asked), 'page')}", file=sys.stderr)
+    return found or None
+
+
 def document_evidence(pages: list[Page], threshold: int, profile=None):
     """Count, over the whole document, which glyph stands for which digit.
 
@@ -1443,8 +1476,18 @@ def apply_decisions(
         for a in analyse_paragraph(para, local, evidence=evidence, page=opening[i]):
             ref = (a.page, a.fn_num)
             index = decisions.accepted.get(ref)
+            witnessed = False
             if index is None:
-                continue
+                # The page image read the number itself, raised, at a word end,
+                # between the markers before and after it, or two witnesses of
+                # the image name the same place (reflow/witness.py). That is the
+                # evidence a text-layer marker carries; it is placed unless a
+                # decision names another candidate.
+                from scriptor.reflow.witness import PLACED
+
+                if not (len(a.candidates) == 1 and a.candidates[0].reason in PLACED):
+                    continue
+                index, witnessed = 1, True
             if not a.candidates or not 1 <= index <= len(a.candidates):
                 decisions.unmatched.append(ref)
                 continue
@@ -1456,7 +1499,7 @@ def apply_decisions(
                 decisions.unmatched.append(ref)
                 continue
             replacements.append((a.candidates[index - 1].span, a.fn_num, keys[0]))
-            decisions.applied.append(ref)
+            (decisions.witnessed if witnessed else decisions.applied).append(ref)
 
         if not replacements:
             continue
@@ -1641,7 +1684,7 @@ def render_main(
     depths: list[tuple[int, str]] | None = None,
 ) -> list[str]:
     paras, fns, occs, levels = reconstruct_body(pages, threshold, audit)
-    if decisions:
+    if decisions is not None and (decisions or getattr(evidence, "witness", None)):
         # Before the annotator: a footnote whose marker has just been placed is no
         # longer uncertain, so it must not be flagged again.
         paras, occs = apply_decisions(paras, fns, occs, decisions, evidence)
@@ -1654,7 +1697,7 @@ def render_main(
         from scriptor.reflow.confidence import pages_in_force
 
         paras = [
-            annotator.annotate(p, _local_view(f), evidence, page)
+            annotator.annotate(p, _local_view(f), evidence, page, _physical_view(f, pages))
             for p, f, page in zip(paras, fns, pages_in_force(paras))
         ]
     if fmt == "md":
@@ -1942,12 +1985,17 @@ def main(
     decisions_path: str | None = None,
     profile_path: str | None = None,
     chunking_strategy: str = "scientific",
-) -> None:
-    """Reflow a page directory into ``out_path``; the run log goes beside it."""
+) -> list[tuple[int, int, str]]:
+    """Reflow a page directory into ``out_path``; the run log goes beside it.
+
+    Returns (physical page, printed number, class) of every footnote still
+    uncertain -- where a second reading of the page image could find the lost
+    marker."""
     from scriptor._runlog import run_log
 
     with run_log(out_path):
-        _main(src_dir, out_path, fmt, decisions_path, profile_path, chunking_strategy)
+        return _main(src_dir, out_path, fmt, decisions_path, profile_path,
+                     chunking_strategy) or []
 
 
 def _load_settings(decisions_path: str | None, profile_path: str | None):
@@ -2873,6 +2921,12 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
             f"and was ignored",
             file=sys.stderr,
         )
+    if decisions.witnessed:
+        print(
+            f"Page image: {plural(len(decisions.witnessed), 'marker')} placed "
+            f"where the image reads the number",
+            file=sys.stderr,
+        )
 
     # Annotated master (always, option 3) — second render pass with the annotator.
     from scriptor.reflow.confidence import Annotator
@@ -2948,6 +3002,7 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
         f"Decisions open: {plural(open_count, 'candidate')} -> {decisions_out}",
         file=sys.stderr,
     )
+    return annotator.open_notes()
 
 
 def _main(
@@ -2957,7 +3012,7 @@ def _main(
     decisions_path: str | None = None,
     profile_path: str | None = None,
     chunking_strategy: str = "scientific",
-) -> None:
+) -> list[tuple[int, int, str]]:
     """The stages of a reflow, in the order they must run. Each stage's
     docstring says what it needs from the ones before it."""
     decisions, ocr_profile = _load_settings(decisions_path, profile_path)
@@ -2985,8 +3040,9 @@ def _main(
     numbering = _regions_and_notes(
         pages, fn_blocks, page_headers, cleaned, sources, placement)
     threshold, evidence = _calibrate(pages, ocr_profile)
-    _render_and_write(pages, threshold, evidence, out_path, fmt, decisions,
-                      chunking_strategy, verdict, sources, placement, numbering)
+    evidence.witness = image_witness(src, pages)
+    return _render_and_write(pages, threshold, evidence, out_path, fmt, decisions,
+                             chunking_strategy, verdict, sources, placement, numbering)
 
 
 if __name__ == "__main__":

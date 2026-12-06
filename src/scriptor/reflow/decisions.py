@@ -81,6 +81,9 @@ class Decisions:
     accepted: dict[FootnoteRef, int] = field(default_factory=dict)
     applied: list[FootnoteRef] = field(default_factory=list)
     unmatched: list[FootnoteRef] = field(default_factory=list)
+    # Markers placed without a decision, because the page image read the number
+    # itself (``reflow/witness.py``). Reported apart from the human's.
+    witnessed: list[FootnoteRef] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(self.accepted)
@@ -88,6 +91,7 @@ class Decisions:
     def reset_report(self) -> None:
         self.applied.clear()
         self.unmatched.clear()
+        self.witnessed.clear()
 
 
 def parse(text: str) -> Decisions:

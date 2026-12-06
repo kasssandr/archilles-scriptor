@@ -14,7 +14,13 @@ def extract(
     out_dir: str | Path,
     *,
     emit_txt: bool = False,
+    ocr_lang: str | None = None,
 ) -> list[Path]:
+    """The text layer, or -- with ``ocr_lang`` ("deu", "deu+lat") -- the page
+    images read by Tesseract. Which one is the caller's decision."""
+    if ocr_lang:
+        from scriptor.extract import ocr_backend
+        return ocr_backend.extract(pdf_path, out_dir, lang=ocr_lang)
     return pymupdf_backend.extract(pdf_path, out_dir, emit_txt=emit_txt)
 
 
@@ -25,8 +31,10 @@ def reflow(
     decisions: str | Path | None = None,
     ocr_profile: str | Path | None = None,
     chunking_strategy: str = "scientific",
-) -> None:
-    reflow_main(
+) -> list[tuple[int, int, str]]:
+    """Returns (physical page, printed number, class) of every footnote still
+    uncertain (``Annotator.open_notes``)."""
+    return reflow_main(
         str(src_dir),
         str(out_path),
         fmt,
@@ -44,7 +52,19 @@ def run_all(
     decisions: str | Path | None = None,
     ocr_profile: str | Path | None = None,
     chunking_strategy: str = "scientific",
+    ocr_lang: str | None = None,
+    witness_lang: str | None = "eng",
+    ask: str | None = None,
 ) -> None:
+    """``witness_lang`` is the Tesseract language for a second reading of the
+    pages that hold an orphaned footnote (the book's language reads its words
+    best; ``None`` reads nothing). Where that reading finds markers, the reflow
+    runs once more with it.
+
+    ``ask`` ("gemini") then asks a vision model, in one request, about the
+    footnotes still orphaned or placed only by the image, and reflows once more
+    with its answers (``extract/ask.py``). Off unless asked for: it spends the
+    user's quota."""
     pdf_path = Path(pdf_path)
     out_path = Path(out_path)
     if pages_dir is None:
@@ -54,8 +74,70 @@ def run_all(
     # One log for both stages, so the backend's messages (white ink, pages
     # without a text layer) stand in it beside the reflow's.
     with run_log(out_path):
-        extract(pdf_path, pages_dir)
-        reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
+        extract(pdf_path, pages_dir, ocr_lang=ocr_lang)
+        open_notes = reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
+        orphans = sorted({page for page, _num, cls in open_notes if cls == "orphan"})
+        if witness_lang and orphans and not ocr_lang:
+            # A page read by OCR already is the image; reading it again says nothing new.
+            if read_witness_pages(pdf_path, pages_dir, orphans, witness_lang):
+                open_notes = reflow(pages_dir, out_path, fmt, decisions, ocr_profile,
+                                    chunking_strategy)
+        if ask:
+            questions = [(page, num) for page, num, cls in open_notes
+                         if cls in ("orphan", "image")]
+            if ask_model(pdf_path, pages_dir, questions):
+                reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
+
+
+def ask_model(pdf_path: str | Path, pages_dir: str | Path,
+              questions: list[tuple[int, int]]) -> int:
+    """Ask a vision model about ``questions`` (physical page, printed number);
+    how many answers came back. A missing key or a spent quota is reported, not
+    raised: the book is finished without the answers."""
+    import sys
+
+    from scriptor.extract import ask
+
+    try:
+        return ask.ask(pdf_path, pages_dir, questions)
+    except ask.AskUnavailable as err:
+        print(f"Page image: the vision model was not asked -- {err}", file=sys.stderr)
+        return 0
+
+
+def read_witness_pages(pdf_path: str | Path, pages_dir: str | Path, pages: list[int],
+                       lang: str) -> int:
+    """Read ``pages`` (physical, 1-based) from their image into
+    ``<pages_dir>/image/``, where the reflow finds them. A page read before is
+    not read again. Returns how many pages were read now."""
+    import sys
+
+    import pymupdf
+
+    from scriptor.extract import ocr_backend
+    from scriptor.page import dumps
+    from scriptor.reflow.witness import IMAGE_DIR
+
+    folder = Path(pages_dir) / IMAGE_DIR
+    todo = [n for n in pages if not (folder / f"{n:08d}.json").exists()]
+    if not todo:
+        return 0
+    try:
+        exe = ocr_backend.require(lang)
+    except ocr_backend.OcrUnavailable as err:
+        print(f"Page image: {plural(len(pages), 'page')} with orphaned footnotes "
+              f"not read again -- {err}", file=sys.stderr)
+        return 0
+    folder.mkdir(parents=True, exist_ok=True)
+    with pymupdf.open(pdf_path) as doc:
+        for n in todo:
+            if not 1 <= n <= len(doc):
+                continue
+            page = ocr_backend.read_page(doc[n - 1], n, lang=lang, glyphs=True, exe=exe)
+            (folder / f"{n:08d}.json").write_text(dumps(page), encoding="utf-8")
+    print(f"Page image: {plural(len(todo), 'page')} with orphaned footnotes read again "
+          f"({lang})", file=sys.stderr)
+    return len(todo)
 
 
 def headings(master_path: str | Path, *, dry_run: bool = False):
