@@ -329,9 +329,61 @@ def _cluster(lines: list[Line], tolerance: float) -> list[list[Line]]:
         else:
             clusters.append([line])
 
+    clusters = _join_raised_numbers(clusters)
     for cluster in clusters:
         cluster.sort(key=lambda line: line.box.x0)
     return clusters
+
+
+_LONE_NUMBER = re.compile(r"^\d{1,4}$")
+
+
+def _join_raised_numbers(clusters: list[list[Line]]) -> list[list[Line]]:
+    """A number set raised beside its line, put back on that line.
+
+    A typesetter who raises a note's number before the note -- MDPI's journals
+    set it in 6pt against 8pt note text, three points above the note's
+    baseline -- hands over a fragment with a baseline of its own. Clustered on
+    the baseline, the number becomes a line of its own, the note loses the
+    number that opens it, and the whole apparatus goes unread.
+
+    The page shows where such a number belongs: it is smaller than the line
+    beside it, its box overlaps that line's box, its baseline stands above the
+    line's by less than its own height (raised, not a line of its own), and it
+    stands outside the line, to its left or to its right. The line it belongs
+    to is the next one down -- a raised figure sits above the baseline of its
+    own line, never below the one before. A number that satisfies all of this
+    is joined; anything else stays as clustered.
+    """
+    from scriptor.page import RAISED_MAX_RATIO
+
+    out: list[list[Line]] = []
+    k = 0
+    while k < len(clusters):
+        cluster = clusters[k]
+        nxt = clusters[k + 1] if k + 1 < len(clusters) else None
+        if nxt is not None and len(cluster) == 1 and _raised_beside(cluster[0], nxt, RAISED_MAX_RATIO):
+            out.append(nxt + cluster)
+            k += 2
+            continue
+        out.append(cluster)
+        k += 1
+    return out
+
+
+def _raised_beside(num: Line, line: list[Line], ratio: float) -> bool:
+    if not _LONE_NUMBER.match(num.text.strip()) or num.size is None:
+        return False
+    size = _cluster_size(line)
+    if size is None or num.size > size * ratio:
+        return False
+    baseline = min(ln.baseline for ln in line)
+    height = num.box.y1 - num.box.y0
+    top = min(ln.box.y0 for ln in line)
+    left, right = min(ln.box.x0 for ln in line), max(ln.box.x1 for ln in line)
+    return (0 < baseline - num.baseline < height
+            and num.box.y1 > top
+            and (num.box.x1 <= left or num.box.x0 >= right))
 
 
 def reconstruct(
