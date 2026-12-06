@@ -99,6 +99,7 @@ format_version: 0.7.0
 chunking_strategy: scientific
 pagination: bottom edge, 95% of pages attested
 structure: 3 levels, chapters on level 1, 48 headings (45 contents, 3 numbering)
+note_style: after (905 after punctuation, 0 before, 72 beside a word)
 ---
 ```
 
@@ -107,6 +108,7 @@ structure: 3 levels, chapters on level 1, 48 headings (45 contents, 3 numbering)
 | `format_version` | The version of *this* specification the producer targeted. |
 | `chunking_strategy` | How a retrieval consumer should cut the text: `basic` cuts semantically and may drop the apparatus; `scientific` keeps a footnote marker and its definition in one chunk. |
 | `pagination` | How far the page markers of this document can be trusted: which edge the volume paginates at, and the share of pages whose label something corroborated rather than merely asserted. Free text, meant to be read; the machine-readable form is the sidecar of §6.3. |
+| `note_style` | On which side of the punctuation the volume sets its note numbers (§4.3, Placement): `after`, `before` or `german` (both, by what the note concerns), then the count it was measured from. The first word is the value; a consumer that does not know it reads the anchors as they stand. Absent where the volume has too few anchors to tell. |
 | `structure` | How the producer read the volume's division: how many depths, which depth carries the chapters, how many headings and where they came from. Free text, meant to be read; the machine-readable form is the sidecar of §6.5. |
 
 `pagination` exists because a marker cannot carry its own provenance. `[p. 47]`
@@ -224,6 +226,17 @@ another (`"` `'` `“` `‘` `«` `»`) the spacing is left as the text has it. 
 form throughout lets a reader proofing the document, or its translation, see
 every anchor the same way; consumers MUST NOT rely on it, since a hand-edited
 master may depart from it.
+
+**Placement.** An anchor stands on the side of the punctuation the source set
+its number on: `the end. [^5]` where the print has *end.⁵*, `la fin [^5].`
+where it has *fin⁵.* A producer does not move it to a house style; the
+convention the volume follows is declared in `note_style` (§4.1), measured
+from the anchors themselves. A translation keeps the original's anchors and
+its metadata block, so whoever sets it knows the original's convention and
+may set the translation in the norm of its own language instead. Which notes
+of a volume that does both (`german`) concern the last word and which the
+sentence is a matter of content; the field records the practice, not that
+distinction.
 
 **Hanging references.** A footnote definition whose marker could not be located
 in the body is not dropped and not attached to a guess. It is preserved as a
@@ -897,6 +910,10 @@ forms alike. What 0.4.0 added for headings — the marker after a heading
 addresses the heading too — is now needed only for older documents, and §4.2
 says how to recognise them. Additive in that sense: nothing an older consumer
 relies on is redefined, and no document written before is rewritten.
+While 0.7.0 is a draft it also gains the `note_style` field (§4.1) and states
+where an anchor stands against the punctuation (§4.3, Placement): as the
+source set it, which is what the reference producer has always written.
+Additive: the field is optional, and the rule names a practice, not a change.
 
 Producers SHOULD state the spec version they target, in the document's
 `format_version` field (§4.1) and in tool `--version` output. Until version

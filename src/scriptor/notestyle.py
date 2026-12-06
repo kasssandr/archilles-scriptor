@@ -1,0 +1,183 @@
+"""Where a volume sets its note numbers against the punctuation, and where a
+setting of it should (spec §4.1, ``note_style``; §4.3).
+
+Three conventions are known by name:
+
+* ``after`` -- the number follows the punctuation and a closing quotation
+  mark: ``the end.⁵`` (English practice, Chicago);
+* ``before`` -- it precedes them: ``la fin⁵.``, ``« la fin⁵ »`` (French
+  practice);
+* ``german`` -- both: before the punctuation where the note concerns the last
+  word, after it where it concerns the sentence. Which of the two a note is,
+  only its content says; nothing here guesses it.
+
+A volume's own convention is measured, never declared: the reflow counts its
+anchors on either side of the punctuation (``measure``) and names the
+convention they follow (``classify``). The master carries the name in its
+metadata block, and a translation keeps that block, so the convention of the
+original travels with it.
+
+A setting keeps the original's convention unless the language it is set in
+forbids it (``resolve``): a German volume set in English moves its notes
+behind the punctuation, a French one set in German stays as it is, since
+German allows both and which note concerns the sentence cannot be told from
+outside. ``convert`` moves an anchor over the punctuation that stands right
+beside it, and touches nothing else.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+STYLES = ("after", "before", "german")
+
+# The norm of a language's typesetting. A language without an entry has no
+# norm here: its settings keep the original's convention.
+NORMS = {"en": "after", "fr": "before", "de": "german"}
+
+# What a norm allows besides itself.
+_ALLOWS = {"after": {"after"}, "before": {"before"}, "german": set(STYLES)}
+
+# What a setting may be asked for.
+CHOICES = ("auto", "original", "target", "after", "before")
+
+# A volume needs this many anchors beside punctuation before its convention
+# is named; with fewer, the count says nothing.
+MIN_ANCHORS = 20
+# Shares of the anchors beside punctuation that stand before it: at most the
+# first is ``after`` (a few misread places), at least the second ``before``;
+# between them the volume does both, the German way.
+AFTER_MAX = 0.1
+BEFORE_MIN = 0.8
+
+_REF = r"\[\^(?P<id>\d+)\](?!:)"
+_REFS = r"\[\^\d+\](?:[ \t]*\[\^\d+\])*"
+_PUNCT = ".,;:!?…"
+# Quotation marks that may close: which one closes depends on the language,
+# so a mark counts as closing only where a space or the line's end follows.
+_QUOTES = "”»«“\"’"
+_SPACES = "   "
+
+_MEASURE = re.compile(rf"(?P<prev>\S?)[{_SPACES}]*{_REF}"
+                      rf"(?P<next>[{_SPACES}]*[{re.escape(_PUNCT + _QUOTES)}]+(?=\s|$))?",
+                      re.MULTILINE)
+
+# An anchor (or a run of them) right before punctuation or a closing quote,
+# after a word: a definition opening its line is not one.
+_TO_AFTER = re.compile(
+    rf"(?<=\S)[ \t]*(?P<refs>{_REFS})"
+    rf"(?P<run>(?:[{_SPACES}]*[{re.escape(_PUNCT + _QUOTES)}])+)(?=\s|$)",
+    re.MULTILINE)
+# Punctuation or a closing quote right after a word, then an anchor. A French
+# space before ; : ! ? » belongs to the run it opens.
+_TO_BEFORE = re.compile(
+    rf"(?<=[^\s\]])(?P<run>(?:[{re.escape(_PUNCT + _QUOTES)}]|[{_SPACES}](?=[;:!?»]))+)"
+    rf"[ \t]*(?P<refs>{_REFS})(?P<rest>[ \t]*\S?)",
+    re.MULTILINE)
+
+
+@dataclass
+class Count:
+    after: int = 0       # behind punctuation or a closing quote
+    before: int = 0      # in front of it
+    word: int = 0        # beside neither
+
+    @property
+    def beside(self) -> int:
+        return self.after + self.before
+
+
+def measure(text: str, skip: set[int] | frozenset = frozenset()) -> Count:
+    """Count the anchors of ``text`` by where they stand to the punctuation.
+    ``skip`` are anchors the producer set, not the print (hanging references,
+    spec §4.3): they say nothing about the volume."""
+    count = Count()
+    for m in _MEASURE.finditer(text):
+        if int(m.group("id")) in skip:
+            continue
+        prev = m.group("prev")
+        if prev and prev in _PUNCT + _QUOTES:
+            count.after += 1
+        elif m.group("next"):
+            count.before += 1
+        elif prev and prev != "]":
+            count.word += 1
+    return count
+
+
+def classify(count: Count) -> str | None:
+    """The name of the convention ``count`` shows, or None where it is too
+    small to show one."""
+    if count.beside < MIN_ANCHORS:
+        return None
+    share = count.before / count.beside
+    if share <= AFTER_MAX:
+        return "after"
+    if share >= BEFORE_MIN:
+        return "before"
+    return "german"
+
+
+def describe(count: Count) -> str | None:
+    """The ``note_style`` line of the metadata block: the name first, which is
+    what a consumer reads, then the count it was taken from."""
+    style = classify(count)
+    if style is None:
+        return None
+    return (f"{style} ({count.after} after punctuation, {count.before} before, "
+            f"{count.word} beside a word)")
+
+
+def declared(metadata: dict) -> str | None:
+    """The convention a metadata block names, if it names a known one."""
+    value = str(metadata.get("note_style") or "").split(" ", 1)[0].strip().lower()
+    return value if value in STYLES else None
+
+
+def resolve(choice: str, original: str | None, lang: str | None,
+            translation: bool) -> str | None:
+    """The convention a setting converts to, or None to leave the anchors where
+    they stand.
+
+    ``auto``: an untranslated volume keeps its own; a translation keeps the
+    original's unless the norm of ``lang`` forbids it. ``original`` keeps the
+    anchors as they stand, ``target`` sets the norm of ``lang`` (where it has
+    one that decides), ``after`` and ``before`` set that convention.
+    """
+    if choice not in CHOICES:
+        raise ValueError(f"unknown note style {choice!r} (known: {', '.join(CHOICES)})")
+    if choice in ("after", "before"):
+        return choice
+    norm = NORMS.get((lang or "").split("-")[0].lower())
+    if choice == "target":
+        return norm if norm in ("after", "before") else None
+    if choice == "original" or not translation or norm is None or original is None:
+        return None
+    return None if original in _ALLOWS[norm] else norm
+
+
+def report(style: dict | None) -> list[str]:
+    """The line a setting's report gives: which convention it set, and the
+    original's, where it moved the notes."""
+    if not style or not style.get("set"):
+        return []
+    was = style.get("original")
+    return [f"Note numbers set {style['set']} the punctuation"
+            + (f" (the original sets them {was})" if was else "")]
+
+
+def convert(text: str, style: str | None) -> str:
+    """``text`` with every anchor that stands beside punctuation moved to the
+    side ``style`` sets it on. Anchors beside no punctuation, and definitions,
+    stay as they are; so does a period followed by a small letter, which ends
+    an abbreviation and not a sentence."""
+    if style == "after":
+        return _TO_AFTER.sub(lambda m: f"{m.group('run')} {m.group('refs')}", text)
+    if style == "before":
+        def move(m: re.Match) -> str:
+            rest = m.group("rest")
+            if m.group("run").startswith(".") and rest.strip()[:1].islower():
+                return m.group(0)
+            return f" {m.group('refs')}{m.group('run')}{rest}"
+        return _TO_BEFORE.sub(move, text)
+    return text

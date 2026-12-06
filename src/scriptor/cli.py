@@ -222,6 +222,15 @@ def build_parser() -> argparse.ArgumentParser:
     ep.add_argument("--lang", default=None,
                     help="language of the book (default: what the text speaks)")
 
+    for parser in (ts, ep):
+        parser.add_argument(
+            "--note-style", choices=("auto", "original", "target", "after", "before"),
+            default="auto",
+            help="on which side of the punctuation the note numbers stand. auto: the "
+                 "original's, unless the language the volume is set in forbids it (a "
+                 "translation into English sets them after, into French before; German "
+                 "allows both); original: as the master has them; target: the norm of the "
+                 "language set in; after / before: that, throughout")
     ts.add_argument("--check", action="store_true",
                     help="accept the PDF by PdfCraft's accessibility check (pdfcraft-cli on the "
                          "PATH or in PDFCRAFT_CLI); exit 1 if it fails")
@@ -399,10 +408,11 @@ def _dispatch(args, parser) -> int:
         return typeset.main(args.src, args.out, args.profile, args.size,
                             not args.no_title_page, args.lang, flow=args.flow,
                             marks=args.marks, check=args.check,
-                            source_pages=args.source_pages, original=args.original)
+                            source_pages=args.source_pages, original=args.original,
+                            note_style=args.note_style)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
-        return epub.main(args.src, args.out, args.lang)
+        return epub.main(args.src, args.out, args.lang, args.note_style)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)
