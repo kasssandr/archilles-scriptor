@@ -224,6 +224,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     for parser in (ts, ep):
         parser.add_argument(
+            "--additions", choices=("notes", "inline"), default="notes",
+            help="translations added to the text ([Übers.: …]): notes sets them as a "
+                 "series of notes of their own, lettered a, b, c through the volume (after z "
+                 "from a again; Russian letters in a Russian text), a phrase of up to four words keeping its translation in the text; "
+                 "inline leaves them all in the text, as the master has them")
+        parser.add_argument(
             "--note-style", choices=("auto", "original", "target", "after", "before"),
             default="auto",
             help="on which side of the punctuation the note numbers stand. auto: the "
@@ -409,10 +415,10 @@ def _dispatch(args, parser) -> int:
                             not args.no_title_page, args.lang, flow=args.flow,
                             marks=args.marks, check=args.check,
                             source_pages=args.source_pages, original=args.original,
-                            note_style=args.note_style)
+                            note_style=args.note_style, added=args.additions)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
-        return epub.main(args.src, args.out, args.lang, args.note_style)
+        return epub.main(args.src, args.out, args.lang, args.note_style, args.additions)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)

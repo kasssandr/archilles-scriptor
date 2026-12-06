@@ -307,14 +307,19 @@ def _provenance(model: dict, lang: str) -> str:
     if lang == "de":
         return (f"Neusatz als EPUB aus dem Scriptor-Master „{master}“, {today}. Der Text fließt; "
                 "wo eine Seite der Vorlage beginnt, steht ihre Zahl in eckigen Klammern im Text, "
-                "und das Lesegerät kennt sie als Seite. Zitiert wird nach der Vorlage.")
+                "und das Lesegerät kennt sie als Seite. Zitiert wird nach der Vorlage."
+                + (" Hinzugefügte Übersetzungen stehen als Noten mit Buchstaben, kurze "
+                   "Wendungen in eckigen Klammern im Text." if model["meta"].get("additions") else ""))
     return (f"Set as an EPUB from the Scriptor master “{master}”, {today}. The text flows; where "
             "a page of the source begins, its number stands in brackets in the text, and the "
-            "reading device knows it as a page. Cite by the source.")
+            "reading device knows it as a page. Cite by the source."
+            + (" Translations added to the text are notes lettered a, b, c; short phrases "
+               "keep theirs in brackets in the text." if model["meta"].get("additions") else ""))
 
 
 def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
-               cover: str | Path | None = None, note_style: str = "auto") -> EpubReport:
+               cover: str | Path | None = None, note_style: str = "auto",
+               added: str = "notes") -> EpubReport:
     """Write ``master`` as an EPUB 3 at ``out`` (see module doc).
 
     ``cover``, an image such as a library's cover.jpg, becomes the book's
@@ -322,7 +327,7 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     """
     master, out = Path(master), Path(out)
     cover = Path(cover) if cover and Path(cover).is_file() else None
-    model = document_model(master, flow=True, note_style=note_style, lang=lang)
+    model = document_model(master, flow=True, note_style=note_style, lang=lang, added=added)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "de").split("-")[0]
     words = LABELS.get(lang, LABELS["en"])
@@ -446,7 +451,8 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
                       note_style=model["meta"].get("note_style"))
 
 
-def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto") -> int:
+def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto",
+         added: str = "notes") -> int:
     out = out or Path.cwd() / f"{src.stem}.epub"
-    print(write_epub(src, out, lang=lang, note_style=note_style).text())
+    print(write_epub(src, out, lang=lang, note_style=note_style, added=added).text())
     return 0

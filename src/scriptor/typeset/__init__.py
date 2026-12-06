@@ -92,6 +92,7 @@ class Report:
     flow: bool = False                   # set without the source's pages
     missing_images: list[str] = field(default_factory=list)  # named, not found, left out
     note_style: dict | None = None       # {"original": …, "set": …} (scriptor.notestyle)
+    additions: int = 0                   # added translations set as lettered notes
 
     @property
     def overflow_share(self) -> float:
@@ -102,7 +103,8 @@ class Report:
         from scriptor.notestyle import report
 
         missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
-                   if self.missing_images else []) + report(self.note_style)
+                   if self.missing_images else []) + report(self.note_style) + (
+            [f"Added translations as lettered notes: {self.additions}"] if self.additions else [])
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
                               f"Profile: {self.profile}, flowing, type {self.size:g} pt",
@@ -123,6 +125,10 @@ class Report:
 
 def _provenance(model: dict, profile: str) -> str:
     meta = model["meta"]
+    lettered = (" Übersetzungen, die dem Text hinzugefügt sind, stehen als Fußnoten mit "
+                "Buchstaben (a, b, c, durch den Band gezählt); kurze Wendungen "
+                "behalten ihre Übersetzung in eckigen Klammern im Text."
+                if meta.get("additions") else "")
     per = PROFILES[profile]["per_page"]
     how = ("Jede Seite der Vorlage steht auf einer eigenen Seite; reicht eine nicht, "
            "folgen 50a, 50b." if per == 1 else
@@ -134,12 +140,13 @@ def _provenance(model: dict, profile: str) -> str:
         return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“, {date.today().isoformat()}. "
                 "Fließend gesetzt: Die Seitenzahlen sind die dieses Satzes; wo eine Seite "
                 "der Vorlage beginnt, steht ihre Zahl in eckigen Klammern im Text. "
-                "Zitiert wird nach der Vorlage.")
+                "Zitiert wird nach der Vorlage." + lettered)
     version = f", Format {meta['format_version']}" if meta["format_version"] else ""
     titled = (" Die Titelseite ist die der Vorlage, als Bild."
               if any(b["t"] == "titleimage" for b in model["blocks"]) else "")
     return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“{version}, "
-            f"{date.today().isoformat()}. Die Seitenzahlen am Fuß sind die der Vorlage. {how}{titled}")
+            f"{date.today().isoformat()}. Die Seitenzahlen am Fuß sind die der Vorlage. "
+            f"{how}{titled}{lettered}")
 
 
 def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], list[str]]:
@@ -289,7 +296,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             size: float | None = None, title_page: bool = True,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
             source_pages: str | Path | None = None,
-            original: str | Path | None = None, note_style: str = "auto") -> Report:
+            original: str | Path | None = None, note_style: str = "auto",
+            added: str = "notes") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -305,7 +313,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
     ``note_style`` says on which side of the punctuation the note numbers
     stand (``scriptor.notestyle``): by default the original's, unless the
-    language the volume is set in forbids it.
+    language the volume is set in forbids it. ``added`` says where translations
+    added to the text go (``typeset.additions``).
     """
     import pypdf
 
@@ -316,7 +325,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     if marks not in ("inline", "margin"):
         raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
     master, out = Path(master), Path(out)
-    model = document_model(master, flow=flow, note_style=note_style, lang=lang)
+    model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     if lang:
         model["meta"]["lang"] = lang
@@ -394,13 +403,14 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     return Report(pdf=out, pages=total, source_pages=0 if flow else len(pmarks),
                   overflow=overflow, profile=profile, size=s, tried=tried,
                   flow=flow, missing_images=model["missing_images"],
-                  note_style=model["meta"].get("note_style"))
+                  note_style=model["meta"].get("note_style"),
+                  additions=model["meta"].get("additions", 0))
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
          check: bool = False, source_pages: Path | None = None,
-         original: Path | None = None, note_style: str = "auto") -> int:
+         original: Path | None = None, note_style: str = "auto", added: str = "notes") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -412,7 +422,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
                                f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks, source_pages=source_pages, original=original,
-                     note_style=note_style)
+                     note_style=note_style, added=added)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept
