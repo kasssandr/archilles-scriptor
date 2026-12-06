@@ -14,7 +14,13 @@ def extract(
     out_dir: str | Path,
     *,
     emit_txt: bool = False,
+    ocr_lang: str | None = None,
 ) -> list[Path]:
+    """The text layer, or -- with ``ocr_lang`` ("deu", "deu+lat") -- the page
+    images read by Tesseract. Which one is the caller's decision."""
+    if ocr_lang:
+        from scriptor.extract import ocr_backend
+        return ocr_backend.extract(pdf_path, out_dir, lang=ocr_lang)
     return pymupdf_backend.extract(pdf_path, out_dir, emit_txt=emit_txt)
 
 
@@ -44,6 +50,7 @@ def run_all(
     decisions: str | Path | None = None,
     ocr_profile: str | Path | None = None,
     chunking_strategy: str = "scientific",
+    ocr_lang: str | None = None,
 ) -> None:
     pdf_path = Path(pdf_path)
     out_path = Path(out_path)
@@ -54,7 +61,7 @@ def run_all(
     # One log for both stages, so the backend's messages (white ink, pages
     # without a text layer) stand in it beside the reflow's.
     with run_log(out_path):
-        extract(pdf_path, pages_dir)
+        extract(pdf_path, pages_dir, ocr_lang=ocr_lang)
         reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
 
 

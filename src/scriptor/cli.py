@@ -25,6 +25,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also write the plain text channel to <out>/txt/ (derived, never read)",
     )
+    e.add_argument(
+        "--ocr",
+        metavar="LANG",
+        default=None,
+        help="read the page images with Tesseract instead of the text layer, "
+             "in these languages (Tesseract codes: deu, eng, deu+lat)",
+    )
 
     r = sub.add_parser("reflow", help="per-page JSON/TXT -> Markdown/TXT")
     r.add_argument("src", type=Path, help="directory with page JSON (or legacy TXT) files")
@@ -52,6 +59,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("all", help="PDF -> Markdown in one shot")
     a.add_argument("pdf", type=Path)
+    a.add_argument(
+        "--ocr",
+        metavar="LANG",
+        default=None,
+        help="read the page images with Tesseract instead of the text layer, "
+             "in these languages (Tesseract codes: deu, eng, deu+lat)",
+    )
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--format", choices=["md", "txt"], default=None)
     a.add_argument(
@@ -273,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _dispatch(args, parser) -> int:
     if args.cmd == "extract":
-        written = pipeline.extract(args.pdf, args.out, emit_txt=args.emit_txt)
+        written = pipeline.extract(args.pdf, args.out, emit_txt=args.emit_txt, ocr_lang=args.ocr)
         print(f"{plural(len(written), 'page')} -> {args.out}", file=sys.stderr)
     elif args.cmd == "reflow":
         pipeline.reflow(
@@ -283,7 +297,7 @@ def _dispatch(args, parser) -> int:
     elif args.cmd == "all":
         pipeline.run_all(
             args.pdf, args.out, args.format, args.pages_dir, args.decisions,
-            args.ocr_profile, args.chunking,
+            args.ocr_profile, args.chunking, ocr_lang=args.ocr,
         )
     elif args.cmd == "prepared":
         from scriptor.reflow.prepared import convert_file
