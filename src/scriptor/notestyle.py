@@ -31,12 +31,19 @@ from dataclasses import dataclass
 
 STYLES = ("after", "before", "german")
 
-# The norm of a language's typesetting. A language without an entry has no
-# norm here: its settings keep the original's convention.
-NORMS = {"en": "after", "fr": "before", "de": "german"}
+# The norm of a language's typesetting. ``either`` is a language whose own
+# authorities allow both sides: Spanish (the RAE's Ortografía names a "French"
+# and an "English" system and leaves the choice to the publisher), Italian (no
+# one rule: Einaudi and most university presses set before, Ca' Foscari and
+# others after). German allows both by what the note concerns. A language
+# without an entry has no norm here: its settings keep the original's
+# convention, as they do under every norm that allows it.
+NORMS = {"en": "after", "fr": "before", "ru": "before",
+         "de": "german", "es": "either", "it": "either"}
 
-# What a norm allows besides itself.
-_ALLOWS = {"after": {"after"}, "before": {"before"}, "german": set(STYLES)}
+# What a norm allows.
+_ALLOWS = {"after": {"after"}, "before": {"before"},
+           "german": set(STYLES), "either": set(STYLES)}
 
 # What a setting may be asked for.
 CHOICES = ("auto", "original", "target", "after", "before")

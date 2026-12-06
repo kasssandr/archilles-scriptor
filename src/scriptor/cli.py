@@ -234,8 +234,8 @@ def build_parser() -> argparse.ArgumentParser:
             default="auto",
             help="on which side of the punctuation the note numbers stand. auto: the "
                  "original's, unless the language the volume is set in forbids it (a "
-                 "translation into English sets them after, into French before; German "
-                 "allows both); original: as the master has them; target: the norm of the "
+                 "translation into English sets them after, into French or Russian before; "
+                 "German, Spanish and Italian allow both); original: as the master has them; target: the norm of the "
                  "language set in; after / before: that, throughout")
     ts.add_argument("--no-running-heads", action="store_true",
                     help="leave the head of the page empty (by default the volume's title "
