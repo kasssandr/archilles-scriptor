@@ -31,8 +31,9 @@ def reflow(
     decisions: str | Path | None = None,
     ocr_profile: str | Path | None = None,
     chunking_strategy: str = "scientific",
-) -> list[int]:
-    """Returns the physical pages that still hold an orphaned footnote."""
+) -> list[tuple[int, int, str]]:
+    """Returns (physical page, printed number, class) of every footnote still
+    uncertain (``Annotator.open_notes``)."""
     return reflow_main(
         str(src_dir),
         str(out_path),
@@ -53,11 +54,17 @@ def run_all(
     chunking_strategy: str = "scientific",
     ocr_lang: str | None = None,
     witness_lang: str | None = "eng",
+    ask: str | None = None,
 ) -> None:
     """``witness_lang`` is the Tesseract language for a second reading of the
     pages that hold an orphaned footnote (the book's language reads its words
     best; ``None`` reads nothing). Where that reading finds markers, the reflow
-    runs once more with it."""
+    runs once more with it.
+
+    ``ask`` ("gemini") then asks a vision model, in one request, about the
+    footnotes still orphaned or placed only by the image, and reflows once more
+    with its answers (``extract/ask.py``). Off unless asked for: it spends the
+    user's quota."""
     pdf_path = Path(pdf_path)
     out_path = Path(out_path)
     if pages_dir is None:
@@ -68,11 +75,34 @@ def run_all(
     # without a text layer) stand in it beside the reflow's.
     with run_log(out_path):
         extract(pdf_path, pages_dir, ocr_lang=ocr_lang)
-        orphans = reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
+        open_notes = reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
+        orphans = sorted({page for page, _num, cls in open_notes if cls == "orphan"})
         if witness_lang and orphans and not ocr_lang:
             # A page read by OCR already is the image; reading it again says nothing new.
             if read_witness_pages(pdf_path, pages_dir, orphans, witness_lang):
+                open_notes = reflow(pages_dir, out_path, fmt, decisions, ocr_profile,
+                                    chunking_strategy)
+        if ask:
+            questions = [(page, num) for page, num, cls in open_notes
+                         if cls in ("orphan", "image")]
+            if ask_model(pdf_path, pages_dir, questions):
                 reflow(pages_dir, out_path, fmt, decisions, ocr_profile, chunking_strategy)
+
+
+def ask_model(pdf_path: str | Path, pages_dir: str | Path,
+              questions: list[tuple[int, int]]) -> int:
+    """Ask a vision model about ``questions`` (physical page, printed number);
+    how many answers came back. A missing key or a spent quota is reported, not
+    raised: the book is finished without the answers."""
+    import sys
+
+    from scriptor.extract import ask
+
+    try:
+        return ask.ask(pdf_path, pages_dir, questions)
+    except ask.AskUnavailable as err:
+        print(f"Page image: the vision model was not asked -- {err}", file=sys.stderr)
+        return 0
 
 
 def read_witness_pages(pdf_path: str | Path, pages_dir: str | Path, pages: list[int],

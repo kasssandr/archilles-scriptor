@@ -82,6 +82,13 @@ def build_parser() -> argparse.ArgumentParser:
              "that hold an orphaned footnote (default eng; 'none' reads nothing)",
     )
     a.add_argument(
+        "--ask",
+        choices=["gemini"],
+        default=None,
+        help="ask a vision model, in one request, where the markers of the footnotes "
+             "still uncertain stand (key in GEMINI_API_KEY; spends quota)",
+    )
+    a.add_argument(
         "--decisions",
         type=Path,
         default=None,
@@ -306,6 +313,7 @@ def _dispatch(args, parser) -> int:
             args.pdf, args.out, args.format, args.pages_dir, args.decisions,
             args.ocr_profile, args.chunking, ocr_lang=args.ocr,
             witness_lang=None if args.witness_lang == "none" else args.witness_lang,
+            ask=args.ask,
         )
     elif args.cmd == "prepared":
         from scriptor.reflow.prepared import convert_file

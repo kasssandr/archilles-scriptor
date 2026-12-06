@@ -456,6 +456,16 @@ class Annotator:
         return sorted({a.physical for a in self.annotations
                        if a.confidence_class == "orphan" and a.physical is not None})
 
+    def open_notes(self) -> list[tuple[int, int, str]]:
+        """(physical page, printed number, class) of every footnote still
+        uncertain whose page is known. The class is "image" where every
+        candidate came from the page image (reflow/witness.py)."""
+        return [(a.physical, a.fn_num,
+                 "image" if a.candidates and all(c.reason.startswith("page-image-")
+                                                 for c in a.candidates)
+                 else a.confidence_class)
+                for a in self.annotations if a.physical is not None]
+
 
 def render_audit(
     annotations: list[FootnoteAnnotation],

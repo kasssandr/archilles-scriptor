@@ -46,6 +46,7 @@ against the printed page.
 
 from __future__ import annotations
 
+import json
 import re
 import statistics
 import unicodedata
@@ -55,6 +56,8 @@ from pathlib import Path
 from scriptor.page import Line, SourcePage, loads
 
 IMAGE_DIR = "image"
+# The answers of a vision model, beside the readings (extract/ask.py).
+ASKED_FILE = "asked.json"
 
 # A raised mark ends this many x-heights above the baseline ...
 RAISED_LIFT = 0.4
@@ -76,8 +79,11 @@ RAISED_DIGITS = str.maketrans({"!": "1", "|": "1"})
 # holds a letter after this is no number.
 GLUED_DIGITS = str.maketrans({"!": "1", "|": "1", "i": "1", "l": "1", "I": "1"})
 
-CONFIDENCE = {"read": 0.9, "counted": 0.6, "unsure": 0.3}
+CONFIDENCE = {"read": 0.9, "agreed": 0.9, "counted": 0.6, "asked": 0.6, "unsure": 0.3}
 REASON = "page-image-"
+# Placed without a decision: the engine read the number itself, or the engine's
+# pairing and the model's answer name the same place.
+PLACED = (REASON + "read", REASON + "agreed")
 
 
 def load(src_dir: str | Path) -> dict[int, SourcePage]:
@@ -90,6 +96,22 @@ def load(src_dir: str | Path) -> dict[int, SourcePage]:
         page = loads(path.read_text(encoding="utf-8"))
         pages[page.index] = page
     return pages
+
+
+def load_asked(src_dir: str | Path) -> dict[int, list[Placement]]:
+    """What a vision model said about the pages it was shown, by physical page.
+    Only answers that name a word; how sure the model was is not asked."""
+    path = Path(src_dir) / IMAGE_DIR / ASKED_FILE
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out: dict[int, list[Placement]] = {}
+    for a in data.get("answers", []):
+        if a.get("word"):
+            out.setdefault(int(a["page"]), []).append(Placement(
+                int(a["note"]), a["word"], a.get("before", ""), a.get("after", ""),
+                str(a["note"]), "asked"))
+    return out
 
 
 def fold(word: str) -> str:
@@ -339,13 +361,16 @@ def _inside_word(tok: str, length: int) -> bool:
 
 @dataclass
 class ImageWitness:
-    """The placements of every page that was read from its image."""
+    """The placements of every page that was read from its image, and those a
+    vision model gave when it was asked (``asked``; ``extract/ask.py``)."""
 
     placements: dict[int, list[Placement]] = field(default_factory=dict)
+    asked: dict[int, list[Placement]] = field(default_factory=dict)
 
     @classmethod
     def build(cls, images: dict[int, SourcePage],
-              pages: dict[int, tuple[list[int], str]]) -> "ImageWitness":
+              pages: dict[int, tuple[list[int], str]],
+              asked: dict[int, list[Placement]] | None = None) -> "ImageWitness":
         """``pages`` maps a physical page to (its note numbers, its layer text)."""
         out: dict[int, list[Placement]] = {}
         for index, image in sorted(images.items()):
@@ -356,83 +381,108 @@ class ImageWitness:
             placed = pair(raised_marks(image), seq, layer_text)
             if placed:
                 out[index] = placed
-        return cls(out)
+        return cls(out, dict(asked or {}))
 
     def candidates(self, interval: str, base_offset: int, num: int):
-        """Where in ``interval`` the page image puts marker ``num``: at most one
-        candidate, and none where the word cannot be found exactly once."""
+        """Where in ``interval`` the page image puts marker ``num``.
+
+        Each witness -- the engine's reading of the page, the model's answer --
+        gives at most one place, and none where its word cannot be found once.
+        Where both give the same place it is ``agreed``; where they differ both
+        are offered as ``unsure``.
+        """
         from scriptor.reflow.confidence import Candidate, _mask_markers
 
         masked = _mask_markers(interval)
         tokens = [(m.start(), m.end(), m.group()) for m in _TOKEN_RE.finditer(masked)]
-        found = []
         folded = [fold(tok) for _s, _e, tok in tokens]
-        for placed in (p for ps in self.placements.values() for p in ps if p.num == num):
-            key = fold(placed.after)
-            if len(key) < 2:
-                continue
-            # The token begins with the word; up to three characters more are
-            # the misread mark itself, glued on ("regime.S", "613.19"). A word
-            # that opens its line on the image may be the end of a word divided
-            # there, which the text joins again ("titu-" + "lus," = "titulus,").
-            reach = {i: _reach(f, key, joined=not placed.before) for i, f in enumerate(folded)}
-            hits = [i for i, r in reach.items()
-                    if r is not None and not _inside_word(tokens[i][2], r)]
-            prev = fold(placed.before)[-5:]
-            nxt = fold(placed.following)[:5]
-
-            def left(i):
-                return bool(prev) and i > 0 and folded[i - 1].endswith(prev)
-
-            def right(i):
-                return bool(nxt) and i + 1 < len(folded) and folded[i + 1].startswith(nxt)
-
-            # A word recurs ("in Augustine we find" / "clearly Augustine."), so a
-            # neighbour must agree as well; a number ("in 613.") needs every
-            # neighbour the image shows (at a line's end there is none).
-            # Where the word stands more than once, the place where more of
-            # them agree wins; a tie says nothing.
-            def agreed(i):
-                sides = [ok(i) for want, ok in ((prev, left), (nxt, right)) if want]
-                if not sides or not (all(sides) if key.isdigit() else any(sides)):
-                    return 0
-                return sum(sides)
-
-            scores = {i: agreed(i) for i in hits}
-            top = max(scores.values(), default=0)
-            hits = [i for i, s in scores.items() if s and s == top]
-            sure = placed.sure
-            if len(hits) == 1:
-                tok = tokens[hits[0]][2]
-                glued = tok[_cut(tok, reach[hits[0]]):].translate(GLUED_DIGITS)
-                if glued.isdigit():
-                    # The text layer read a number where the image shows the
-                    # mark: the same number is as good as read; part of it
-                    # (a digit lost, "2" for 26) changes nothing; another
-                    # number means the mark is not this note's.
-                    whole = str(num)
-                    if glued == whole:
-                        sure = "read"
-                    elif not (whole.startswith(glued) or whole.endswith(glued)):
-                        continue
-                found.append((placed, tokens[hits[0]], reach[hits[0]], sure))
-        if len(found) != 1:
-            return []  # nowhere, or on two pages at once: say nothing
-        placed, (start, _end, tok), length, sure = found[0]
-        cut = _cut(tok, length)
-        # What the text layer set where the mark is -- "21" glued to "575.",
-        # "^", "®", "ii8" -- is the mark misread, and the marker replaces it,
-        # as a glyph candidate is replaced. Never a letter that is not read as
-        # part of a number: that could be text.
-        tail = tok[cut:]
-        end = cut + len(tail) if tail and len(tail) <= 3 and (
-            not any(c.isalpha() for c in tail)
-            or tail.translate(GLUED_DIGITS).isdigit()) else cut
-        shown = "".join(c for c in placed.read if c not in "]:") or "?"
-        return [Candidate(char="", confidence=CONFIDENCE[sure],
-                          reason=REASON + sure,
-                          span=(base_offset + start + cut, base_offset + start + end),
-                          shown=shown)]
+        places = []
+        for source in (self.placements, self.asked):
+            found = _locate([p for ps in source.values() for p in ps if p.num == num],
+                            tokens, folded, num)
+            # nowhere, or on two pages at once: this witness says nothing
+            places.append(found[0] if len(found) == 1 else None)
+        engine, model = places
+        if engine and model:
+            if engine[1] == model[1]:
+                places = [(engine[0], engine[1], engine[2], "agreed")]
+            else:
+                places = [(p[0], p[1], p[2], "unsure") for p in places]
+        out = []
+        for placed, (start, _end, tok), length, sure in (p for p in places if p):
+            cut = _cut(tok, length)
+            # What the text layer set where the mark is -- "21" glued to "575.",
+            # "^", "®", "ii8" -- is the mark misread, and the marker replaces it,
+            # as a glyph candidate is replaced. Never a letter that is not read
+            # as part of a number: that could be text.
+            tail = tok[cut:]
+            end = cut + len(tail) if tail and len(tail) <= 3 and (
+                not any(c.isalpha() for c in tail)
+                or tail.translate(GLUED_DIGITS).isdigit()) else cut
+            shown = "".join(c for c in placed.read if c not in "]:") or "?"
+            out.append(Candidate(char="", confidence=CONFIDENCE[sure],
+                                 reason=REASON + sure,
+                                 span=(base_offset + start + cut, base_offset + start + end),
+                                 shown=shown))
+        return out
 
     def __bool__(self) -> bool:
-        return bool(self.placements)
+        return bool(self.placements or self.asked)
+
+
+def _locate(placements: list[Placement], tokens: list[tuple[int, int, str]],
+            folded: list[str], num: int) -> list[tuple]:
+    """Where each placement's word stands in the gap: (placement, token, reach,
+    how sure), for each placement that can be found once."""
+    found = []
+    for placed in placements:
+        key = fold(placed.after)
+        if len(key) < 2:
+            continue
+        # The token begins with the word; up to three characters more are
+        # the misread mark itself, glued on ("regime.S", "613.19"). A word
+        # that opens its line on the image may be the end of a word divided
+        # there, which the text joins again ("titu-" + "lus," = "titulus,").
+        reach = {i: _reach(f, key, joined=not placed.before) for i, f in enumerate(folded)}
+        hits = [i for i, r in reach.items()
+                if r is not None and not _inside_word(tokens[i][2], r)]
+        prev = fold(placed.before)[-5:]
+        nxt = fold(placed.following)[:5]
+
+        def left(i):
+            return bool(prev) and i > 0 and folded[i - 1].endswith(prev)
+
+        def right(i):
+            return bool(nxt) and i + 1 < len(folded) and folded[i + 1].startswith(nxt)
+
+        # A word recurs ("in Augustine we find" / "clearly Augustine."), so a
+        # neighbour must agree as well; a number ("in 613.") needs every
+        # neighbour the image shows (at a line's end there is none). Where
+        # the word stands more than once, the place where more of them agree
+        # wins; a tie says nothing.
+        def agreed(i):
+            sides = [ok(i) for want, ok in ((prev, left), (nxt, right)) if want]
+            if not sides or not (all(sides) if key.isdigit() else any(sides)):
+                return 0
+            return sum(sides)
+
+        scores = {i: agreed(i) for i in hits}
+        top = max(scores.values(), default=0)
+        hits = [i for i, s in scores.items() if s and s == top]
+        if len(hits) != 1:
+            continue
+        sure = placed.sure
+        tok = tokens[hits[0]][2]
+        glued = tok[_cut(tok, reach[hits[0]]):].translate(GLUED_DIGITS)
+        if glued.isdigit():
+            # The text layer read a number where the image shows the mark:
+            # the same number is as good as read; part of it (a digit lost,
+            # "2" for 26) changes nothing; another number means the mark is
+            # not this note's.
+            whole = str(num)
+            if glued == whole:
+                sure = "agreed" if sure == "asked" else "read"
+            elif not (whole.startswith(glued) or whole.endswith(glued)):
+                continue
+        found.append((placed, tokens[hits[0]], reach[hits[0]], sure))
+    return found
