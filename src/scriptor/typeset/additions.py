@@ -2,8 +2,8 @@
 language, as Translatio's template and the reading version of a master write
 them.
 
-A setting gives them a series of notes of their own, lettered a, b, c and
-counted afresh on every page of the source, so that what the author wrote and
+A setting gives them a series of notes of their own, lettered a, b, c through
+the volume and from a again after z (``letter``), so that what the author wrote and
 what was added stay apart at a glance. A short phrase keeps its translation in
 brackets in the text, where a note would interrupt more than it helps: up to
 ``SHORT`` words of the passage translated, or of the translation where the
@@ -80,10 +80,19 @@ def short(before: str, content: str) -> bool:
     return words <= SHORT
 
 
-def letter(n: int) -> str:
-    """a … z, then aa, ab …: the printed mark of the ``n``-th addition (from 1)."""
-    s = ""
-    while n:
-        n, r = divmod(n - 1, 26)
-        s = chr(ord("a") + r) + s
-    return s
+# The letters a series is counted in: the Latin alphabet without accents,
+# the same everywhere, and for a Russian text the Russian one, without the
+# letters that do not begin a word or are easily confused (ё й ъ ы ь).
+ALPHABETS = {
+    "latin": "abcdefghijklmnopqrstuvwxyz",
+    "ru": "абвгдежзиклмнопрстуфхцчшщэюя",
+}
+
+
+def letter(n: int, lang: str | None = None) -> str:
+    """The mark of the ``n``-th addition (from 1): through the volume, and
+    after the last letter from the first again. A reader finds the note by its
+    place, not by its letter; a letter counted on is the one that never makes
+    the reader wonder why it starts again."""
+    alphabet = ALPHABETS.get((lang or "").split("-")[0].lower(), ALPHABETS["latin"])
+    return alphabet[(n - 1) % len(alphabet)]

@@ -226,8 +226,8 @@ def build_parser() -> argparse.ArgumentParser:
         parser.add_argument(
             "--additions", choices=("notes", "inline"), default="notes",
             help="translations added to the text ([Übers.: …]): notes sets them as a "
-                 "series of notes of their own, lettered a, b, c afresh on every source "
-                 "page, a phrase of up to four words keeping its translation in the text; "
+                 "series of notes of their own, lettered a, b, c through the volume (after z "
+                 "from a again; Russian letters in a Russian text), a phrase of up to four words keeping its translation in the text; "
                  "inline leaves them all in the text, as the master has them")
         parser.add_argument(
             "--note-style", choices=("auto", "original", "target", "after", "before"),

@@ -710,9 +710,9 @@ def _definitions_to_end(text: str) -> str:
             + "\n\n".join(m.group(0).rstrip() for m in defs) + "\n")
 
 
-def _letter_additions(blocks: list[dict]) -> dict[str, str]:
-    """The letter every added translation is printed with: a, b, c, counted
-    afresh on every page of the source, in reading order."""
+def _letter_additions(blocks: list[dict], lang: str) -> dict[str, str]:
+    """The letter every added translation is printed with, in reading order
+    through the volume (``additions.letter``)."""
     printed: dict[str, str] = {}
     count = 0
 
@@ -722,11 +722,9 @@ def _letter_additions(blocks: list[dict]) -> dict[str, str]:
             for item in node:
                 walk(item)
         elif isinstance(node, dict):
-            if node.get("t") == "page":
-                count = 0
-            elif node.get("t") == "note" and str(node.get("id", "")).startswith("x"):
+            if node.get("t") == "note" and str(node.get("id", "")).startswith("x"):
                 count += 1
-                printed[node["id"]] = additions.letter(count)
+                printed[node["id"]] = additions.letter(count, lang)
             for value in node.values():
                 if isinstance(value, (list, dict)):
                     walk(value)
@@ -784,7 +782,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         # Emphasis does not run on over a block boundary: an unclosed "*" is a
         # stray asterisk, not italics for the rest of the book.
         inline.italic = inline.bold = False
-    printed = _letter_additions(blocks)
+    lang = language(doc.body, metadata)
+    printed = _letter_additions(blocks, lang)
     blocks = _pull_pages_before_headings(blocks)
     missing_images = _place_images(blocks, master)
     _level_headings(blocks)

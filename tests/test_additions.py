@@ -36,8 +36,10 @@ def test_up_to_four_words_stay_in_the_text():
     assert ad.short("gratulati.", "„Weisheit“")
 
 
-def test_letters_run_on_past_z():
-    assert [ad.letter(n) for n in (1, 2, 26, 27, 28)] == ["a", "b", "z", "aa", "ab"]
+def test_letters_run_through_and_begin_again_after_the_last():
+    assert [ad.letter(n) for n in (1, 2, 26, 27, 28)] == ["a", "b", "z", "a", "b"]
+    assert [ad.letter(n, "ru") for n in (1, 2, 28, 29)] == ["а", "б", "я", "а"]
+    assert ad.letter(3, "de") == "c"
 
 
 def _master(tmp_path, body):
@@ -50,13 +52,13 @@ def _notes_of(model):
     return {k: v for k, v in model["notes"].items() if v.get("added")}
 
 
-def test_a_long_addition_becomes_a_lettered_note_counted_per_page(tmp_path):
+def test_a_long_addition_becomes_a_lettered_note_counted_through(tmp_path):
     body = (f"[p. 1]\n\nSo {LONG} {LONG_DE} und weiter σοφία [Übers.: „Weisheit“] hier.\n\n"
             f"Noch {LONG} {LONG_DE}.\n\n[p. 2]\n\nDann {LONG} {LONG_DE} am Ende [^1].\n\n"
             "[^1]: Eine Note mit *nobilis est* [Übers.: „ist adlig, und zwar von altem Haus“].\n")
     model = document_model(_master(tmp_path, body))
     added = _notes_of(model)
-    assert [n["printed"] for n in added.values()] == ["a", "b", "a"]
+    assert [n["printed"] for n in added.values()] == ["a", "b", "c"]
     assert model["meta"]["additions"] == 3
     runs = model["blocks"]
     text = str(runs)

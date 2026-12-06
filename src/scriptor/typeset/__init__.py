@@ -126,7 +126,7 @@ class Report:
 def _provenance(model: dict, profile: str) -> str:
     meta = model["meta"]
     lettered = (" Übersetzungen, die dem Text hinzugefügt sind, stehen als Fußnoten mit "
-                "Buchstaben (a, b, c, auf jeder Seite der Vorlage neu); kurze Wendungen "
+                "Buchstaben (a, b, c, durch den Band gezählt); kurze Wendungen "
                 "behalten ihre Übersetzung in eckigen Klammern im Text."
                 if meta.get("additions") else "")
     per = PROFILES[profile]["per_page"]
