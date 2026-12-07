@@ -562,6 +562,48 @@ def test_the_synopse_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_p
     assert json.loads(reader.metadata["/ScriptorSourcePages"]) == [["1", 1], ["2", 2], ["3", 3]]
 
 
+def test_the_synopse_with_extra_pages_has_the_size_of_the_originals(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    original = tmp_path / "original.pdf"
+    w = pypdf.PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(width=400, height=640)
+    w.write(str(original))
+    long = " ".join(["Ein Satz, der die Seite füllt und weiterläuft."] * 160)
+    body = f"[p. 1]\n\nKurz.\n\n[p. 2]\n\n{long}\n\n[p. 3]\n\nEnde.\n"
+    master = _master(tmp_path, body, labels=["1", "2", "3"])
+
+    alone = tmp_path / "alone.pdf"
+    report = typeset(master, alone, "synopse", title_page=False, overrun="extra")
+    reader = pypdf.PdfReader(str(alone))
+    labels = [reader.page_labels[i] for i in range(len(reader.pages))]
+    assert labels[0] == "1" and labels[-1] == "3" and report.overflow == ["2"]
+    assert labels[1:-1] == ["2" + c for c in "abcdefgh"[:len(labels) - 2]]
+    # Without the original, a page half as high again as wide.
+    page = reader.pages[0].mediabox
+    assert float(page.height) / float(page.width) == pytest.approx(1.5, abs=0.01)
+    assert "extra page" in report.text()
+
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "synopse", title_page=False, overrun="extra", original=original)
+    reader = pypdf.PdfReader(str(out))
+    spread = [reader.page_labels[i] for i in range(len(reader.pages))]
+    assert spread[:2] == ["1", "1"] and spread[-2:] == ["3", "3"]
+    # Beside every extra page the original's page 2 stands again.
+    middle = spread[2:-2]
+    assert len(middle) >= 4 and set(middle[0::2]) == {"2"}
+    assert middle[1::2] == ["2" + c for c in "abcdefgh"[:len(middle) // 2]]
+    # Beside the original, the original's size.
+    sizes = {(round(float(p.mediabox.width)), round(float(p.mediabox.height)))
+             for p in reader.pages[1::2]}
+    assert sizes == {(400, 640)}
+    with pytest.raises(ValueError):
+        typeset(master, tmp_path / "x.pdf", "reference", overrun="extra")
+
+
 def test_a_running_head_carries_the_main_title_cut_at_a_word():
     from scriptor.typeset.model import running_head
 

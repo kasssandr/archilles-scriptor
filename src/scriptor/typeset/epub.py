@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from scriptor.typeset import colophon
 from scriptor.typeset.model import document_model
 
 CSS = """\
@@ -67,9 +68,9 @@ nav li { margin: 0.2em 0; }
 """
 
 LABELS = {
-    "de": {"contents": "Inhalt", "notes": "Anmerkungen", "pages": "Seiten der Vorlage",
+    "de": {"contents": "Inhalt", "notes": "Anmerkungen", "pages": "Seiten des Originals",
            "title": "Titel", "start": "Textbeginn"},
-    "en": {"contents": "Contents", "notes": "Notes", "pages": "Pages of the source",
+    "en": {"contents": "Contents", "notes": "Notes", "pages": "Pages of the original",
            "title": "Title", "start": "Start of text"},
 }
 
@@ -302,22 +303,6 @@ def _page(title: str, lang: str, body: str) -> str:
             f"<body>{body}</body>\n</html>\n")
 
 
-def _provenance(model: dict, lang: str) -> str:
-    master = model["meta"]["master"]
-    today = datetime.now().date().isoformat()
-    if lang == "de":
-        return (f"Neusatz als EPUB aus dem Scriptor-Master „{master}“, {today}. Der Text fließt; "
-                "wo eine Seite der Vorlage beginnt, steht ihre Zahl in eckigen Klammern im Text, "
-                "und das Lesegerät kennt sie als Seite. Zitiert wird nach der Vorlage."
-                + (" Hinzugefügte Übersetzungen stehen als Noten mit Buchstaben, kurze "
-                   "Wendungen in eckigen Klammern im Text." if model["meta"].get("additions") else ""))
-    return (f"Set as an EPUB from the Scriptor master “{master}”, {today}. The text flows; where "
-            "a page of the source begins, its number stands in brackets in the text, and the "
-            "reading device knows it as a page. Cite by the source."
-            + (" Translations added to the text are notes lettered a, b, c; short phrases "
-               "keep theirs in brackets in the text." if model["meta"].get("additions") else ""))
-
-
 def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
                cover: str | Path | None = None, note_style: str = "auto",
                added: str = "notes", note_form: str = "auto") -> EpubReport:
@@ -352,7 +337,7 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     title_file = w.cur["file"]
     imprint = "".join(f"<p>{w.runs(p)}</p>" for p in model.get("imprint", []))
     w.open("front")
-    w.emit(f'<section class="imprint">{imprint}<p class="provenance">{_e(_provenance(model, lang))}</p></section>')
+    w.emit(f'<section class="imprint">{imprint}<p class="provenance">{_e(colophon.epub(model, lang))}</p></section>')
     w.open("front")
     toc_file = w.cur["file"]
     toc_at = len(w.chapters) - 1
