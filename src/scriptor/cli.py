@@ -226,8 +226,19 @@ def build_parser() -> argparse.ArgumentParser:
                     help="output EPUB (default: <src stem>.epub in the current directory)")
     ep.add_argument("--lang", default=None,
                     help="language of the book (default: what the text speaks)")
+    dx = sub.add_parser(
+        "docx",
+        help="prepared Markdown -> Word document for further work: the text runs on, the "
+             "source's pages in brackets and as bookmarks, the notes as real footnotes "
+             "with their printed numbers",
+    )
+    dx.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
+    dx.add_argument("--out", type=Path, default=None,
+                    help="output document (default: <src stem>.docx in the current directory)")
+    dx.add_argument("--lang", default=None,
+                    help="language of the text (default: what the text speaks)")
 
-    for parser in (ts, ep):
+    for parser in (ts, ep, dx):
         parser.add_argument(
             "--enrichments", "--additions", dest="additions",
             choices=("notes", "inline", "none"), default="notes",
@@ -440,6 +451,10 @@ def _dispatch(args, parser) -> int:
     elif args.cmd == "epub":
         from scriptor.typeset import epub
         return epub.main(args.src, args.out, args.lang, args.note_style, args.additions,
+                         args.note_form)
+    elif args.cmd == "docx":
+        from scriptor.typeset import docx
+        return docx.main(args.src, args.out, args.lang, args.note_style, args.additions,
                          args.note_form)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
