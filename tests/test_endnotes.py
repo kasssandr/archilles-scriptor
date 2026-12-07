@@ -246,7 +246,7 @@ def test_a_head_under_the_text_opens_a_part_that_runs_to_the_next_region():
     assert (bound.found, bound.hanging) == (2, 0)
     body = [read_mark(s)[0] for s in pages[0].body_lines]
     assert body[:2] == ["The gods arose. [1] And then", "the rituals. [2] The end."]
-    assert body[2:] == ["Notes", "", "References", "Guthrie, S. 1980. A Cognitive Theory."]
+    assert body[2:] == ["References", "Guthrie, S. 1980. A Cognitive Theory."]
     assert part.collections[0].notes[1].text == "See Jensen (2002) and Geertz (2008a)."
 
 
@@ -282,6 +282,7 @@ def test_the_part_reaches_into_the_small_type_cut_below():
     part = read_notes([(0, ln) for ln in lines_of(0)[1:]])
     apply_inline(pages, parts[0], part, lines_of)
     assert pages[0].footnotes == {}
+    # the note of thanks not lifted (no lift_unnumbered here): the head stays over it
     assert pages[0].body_lines == ["most faithful of epics.", "NOTES", "",
                                    "Many thanks to the editors."]
 
@@ -312,3 +313,36 @@ def test_a_collection_whose_first_marker_is_lost_begins_at_its_second():
     apply_skeleton(pages, [1], part)
     bound = bind(pages, part, [0])
     assert (bound.found, bound.hanging) == (3, 1)
+
+
+def test_a_note_of_thanks_becomes_note_0_on_the_page_of_the_title():
+    from scriptor.reflow.endnotes import apply_inline, inline_parts, lift_unnumbered
+    pages = _main(_pages(["# Women’s Fides", "In a discussion of fides.1 Then"],
+                         ["it binds.2 The end.", "NOTES", "My thanks to the editors",
+                          "for their comments.", "1 Pomeroy 2010b: 61.", "2 Ibid."]))
+    parts = inline_parts(pages, set(), _lines_of(pages))
+    stream = [(1, ln) for ln in pages[1].body_lines[1:]]
+    part = read_notes(stream)
+    lift_unnumbered(part)
+    assert [n.number for n in part.collections[0].notes] == [0, 1, 2]
+    assert part.collections[0].notes[0].text == "My thanks to the editors for their comments."
+    apply_inline(pages, parts[0], part, _lines_of(pages))
+    bound = bind(pages, part, [0, 1])
+    assert (bound.found, bound.hanging) == (2, 0)
+    assert pages[0].footnotes[0].startswith("My thanks")
+    # nothing is left under the head: it goes with its notes
+    assert [read_mark(s)[0] for s in pages[1].body_lines] == ["it binds. [2] The end."]
+
+
+def test_what_stands_before_note_1_of_many_collections_stays():
+    from scriptor.reflow.endnotes import lift_unnumbered
+    # Meisel: an abbreviation over a notes part of several chapters
+    part = read_notes(_stream(5, "ANMERKUNGEN", "Abkürzungen: TE = Teorica dei governi.",
+                              "Zur Einführung", "1 Burnham.", "2 Deutscher.",
+                              "Zum 1. Kapitel", "1 TE, S. 21.", "2 Ebd."))
+    lift_unnumbered(part)
+    assert all(n.number > 0 for c in part.collections for n in c.notes)
+    # and a line that closes no sentence is no note
+    part = read_notes(_stream(1, "Notes", "Annals 1–6 Annals 11–12", "1 See Ash.", "2 Ibid."))
+    lift_unnumbered(part)
+    assert [n.number for n in part.collections[0].notes] == [1, 2]

@@ -2804,6 +2804,7 @@ def _regions_and_notes(pages: list, fn_blocks: list, page_headers: list, cleaned
         for pos, (start, end) in sorted(inline.items()):
             stream += [(pos, ln) for ln in lines_of(pos)[start:end]]
         part = endnotes_mod.read_notes(stream)
+        endnotes_mod.lift_unnumbered(part)
         if part.collections:
             if notes_at:
                 endnotes_mod.apply_skeleton(pages, notes_at, part)

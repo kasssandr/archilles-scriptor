@@ -845,7 +845,11 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     for fn in doc.footnotes:
         note_inline.italic = note_inline.bold = False
         n = sidecar.get(fn.ident, {})
-        number = n.get("number") or ("*" if fn.ident == 0 else str(fn.ident))
+        # The printed number 0 is a note without one -- an asterisk note, a
+        # contribution's note of thanks -- and is set as an asterisk.
+        number = n.get("number") or str(fn.ident)
+        if number == "0":
+            number = "*"
         notes[str(fn.ident)] = {"printed": number,
                                 "end": fn.ident in placed,
                                 "back": fn.ident in anchored,
