@@ -92,6 +92,7 @@ class Report:
     flow: bool = False                   # set without the source's pages
     missing_images: list[str] = field(default_factory=list)  # named, not found, left out
     note_style: dict | None = None       # {"original": …, "set": …} (scriptor.notestyle)
+    note_form: dict | None = None        # {"original": …, "set": …} (notestyle.resolve_form)
     additions: int = 0                   # added translations set as lettered notes
 
     @property
@@ -100,10 +101,11 @@ class Report:
 
     def text(self) -> str:
         per = PROFILES[self.profile]["per_page"]
-        from scriptor.notestyle import report
+        from scriptor.notestyle import report, report_form
 
         missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
-                   if self.missing_images else []) + report(self.note_style) + (
+                   if self.missing_images else []) + report(self.note_style) + report_form(
+            self.note_form) + (
             [f"Added translations as lettered notes: {self.additions}"] if self.additions else [])
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
@@ -297,7 +299,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
             source_pages: str | Path | None = None,
             original: str | Path | None = None, note_style: str = "auto",
-            added: str = "notes", running_heads: bool = True) -> Report:
+            added: str = "notes", running_heads: bool = True,
+            note_form: str = "auto") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -314,7 +317,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     ``note_style`` says on which side of the punctuation the note numbers
     stand (``scriptor.notestyle``): by default the original's, unless the
     language the volume is set in forbids it. ``added`` says where translations
-    added to the text go (``typeset.additions``). ``running_heads`` sets the
+    added to the text go (``typeset.additions``). ``note_form`` prints the
+    numbers raised or raised with a bracket, by default as the original does.
+    ``running_heads`` sets the
     volume's title and the chapter at the head of the page, where the profile
     has room for them.
     """
@@ -327,7 +332,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     if marks not in ("inline", "margin"):
         raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
     master, out = Path(master), Path(out)
-    model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added)
+    model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added,
+                           note_form=note_form)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     prof["running_heads"] = running_heads and prof.get("running_heads", False)
     if lang:
@@ -407,6 +413,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
                   overflow=overflow, profile=profile, size=s, tried=tried,
                   flow=flow, missing_images=model["missing_images"],
                   note_style=model["meta"].get("note_style"),
+                  note_form=model["meta"].get("note_form"),
                   additions=model["meta"].get("additions", 0))
 
 
@@ -414,7 +421,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
          check: bool = False, source_pages: Path | None = None,
          original: Path | None = None, note_style: str = "auto", added: str = "notes",
-         running_heads: bool = True) -> int:
+         running_heads: bool = True, note_form: str = "auto") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -426,7 +433,8 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
                                f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks, source_pages=source_pages, original=original,
-                     note_style=note_style, added=added, running_heads=running_heads)
+                     note_style=note_style, added=added, running_heads=running_heads,
+                     note_form=note_form)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept

@@ -239,7 +239,7 @@
       let n = doc.notes.at(str(b.id))
       [#block(above: 0.45em, below: 0.45em, text(size: prof.note * 1pt,
         par(first-line-indent: 0pt, hanging-indent: 1.4em, leading: 0.5em,
-            [#if n.at("back", default: false) { link(label("an-" + str(b.id)), n.printed) } else { n.printed }.#h(0.4em)#runs(n.runs)])))#label("en-" + str(b.id))]
+            [#if n.at("back", default: false) { link(label("an-" + str(b.id)), n.printed) } else { n.printed }#if not n.printed.ends-with(")") [.]#h(0.4em)#runs(n.runs)])))#label("en-" + str(b.id))]
     } else if b.t == "item" {
       pad(left: b.level * 1.2em,
           par(first-line-indent: 0pt, hanging-indent: 1em, justify: false, runs(b.runs)))

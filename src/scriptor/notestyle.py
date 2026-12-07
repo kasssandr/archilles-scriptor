@@ -181,6 +181,81 @@ def report(style: dict | None) -> list[str]:
             + (f" (the original sets them {was})" if was else "")]
 
 
+# --- the form of the number -------------------------------------------------
+# How a volume prints its note numbers: raised, "¹", or raised and closed by
+# a bracket, "¹)" -- the older German form, at the foot as "1)" too. Measured
+# from the notes the reflow accepted, by the shape their numbers open with at
+# the foot ("1)", "1.", "1"): the shape of the marker in the text is not kept,
+# and the foot is where the form shows plainly. A symbol series (* † ‡),
+# which starts again on every page, is a matter of the typesetting's pages
+# and is not offered here.
+FORMS = ("superscript", "parenthesis")
+FORM_CHOICES = ("auto", "superscript", "parenthesis")
+# Shares of the notes set "1)": at least the first is the bracket form, at
+# most the second the plain one; between them the volume names none.
+PARENTHESIS_MIN = 0.8
+PARENTHESIS_MAX = 0.1
+# The shapes as footnotes._shape_kind numbers them.
+BRACKET, PERIOD, BARE = 0, 1, 2
+
+
+def classify_form(shapes) -> str | None:
+    """The form a count of note shapes ({shape kind: notes}) shows, or None
+    where it is too small or mixed to show one."""
+    total = sum(shapes.values())
+    if total < MIN_ANCHORS:
+        return None
+    share = shapes.get(BRACKET, 0) / total
+    if share >= PARENTHESIS_MIN:
+        return "parenthesis"
+    if share <= PARENTHESIS_MAX:
+        return "superscript"
+    return None
+
+
+def describe_form(shapes) -> str | None:
+    """The ``note_form`` line of the metadata block: the name, then the count."""
+    form = classify_form(shapes)
+    if form is None:
+        return None
+    return (f'{form} ({shapes.get(BRACKET, 0)} of {sum(shapes.values())} notes '
+            f'numbered "1)")')
+
+
+def declared_form(metadata: dict) -> str | None:
+    """The form a metadata block names, if it names a known one."""
+    value = str(metadata.get("note_form") or "").split(" ", 1)[0].strip().lower()
+    return value if value in FORMS else None
+
+
+def resolve_form(choice: str, original: str | None) -> str:
+    """The form a setting prints: ``auto`` the original's, raised where the
+    master names none; the others that form."""
+    if choice not in FORM_CHOICES:
+        raise ValueError(f"unknown note form {choice!r} (known: {', '.join(FORM_CHOICES)})")
+    if choice == "auto":
+        return original or "superscript"
+    return choice
+
+
+def printed_form(number: str, form: str) -> str:
+    """A note's printed number in ``form``: "5" or "5)"."""
+    return f"{number})" if form == "parenthesis" else number
+
+
+def report_form(form: dict | None) -> list[str]:
+    """The report's line where the setting prints the bracket form, or departs
+    from the original's."""
+    if not form:
+        return []
+    was, set_ = form.get("original"), form.get("set")
+    if set_ == "parenthesis" or (was and was != set_):
+        return [f"Note numbers printed {'¹)' if set_ == 'parenthesis' else '¹'}"
+                + (f" (the original prints {'¹)' if was == 'parenthesis' else '¹'})"
+                   if was and was != set_ else "")]
+    return []
+
+
 def convert(text: str, style: str | None) -> str:
     """``text`` with every anchor that stands beside punctuation moved to the
     side ``style`` sets it on. Anchors beside no punctuation, and definitions,
