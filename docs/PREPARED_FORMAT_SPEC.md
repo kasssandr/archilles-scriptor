@@ -1,6 +1,6 @@
 # The Prepared Document Format
 
-**Version 0.7.0 (draft) · 2026-12-01 · MIT**
+**Version 0.7.0 · 2026-12-07 · MIT**
 
 This specification defines the *prepared document*: a scholarly text converted
 to plain Markdown in which the scholarly apparatus — footnotes, printed page
@@ -10,7 +10,8 @@ sentences it belongs to.
 The format is the interchange contract of the Archilles tool family
 ([scriptor](https://github.com/kasssandr/archilles-scriptor) produces it,
 [archilles](https://github.com/kasssandr/archilles) indexes it,
-[archillator](https://github.com/kasssandr/archillator) translates it), but it
+[archillator](https://github.com/kasssandr/archillator) and
+[translatio](https://github.com/kasssandr/archilles-translatio) translate it), but it
 is deliberately tool-neutral: any converter can produce a conforming document,
 and any consumer can rely on the guarantees defined here. The specification
 currently lives in the scriptor repository, where the format originated; on
@@ -948,16 +949,21 @@ forms alike. What 0.4.0 added for headings — the marker after a heading
 addresses the heading too — is now needed only for older documents, and §4.2
 says how to recognise them. Additive in that sense: nothing an older consumer
 relies on is redefined, and no document written before is rewritten.
-While 0.7.0 is a draft it also gains the `note_style` and `note_form` fields (§4.1) and states
-where an anchor stands against the punctuation (§4.3, Placement): as the
-source set it, which is what the reference producer has always written.
-Additive: the field is optional, and the rule names a practice, not a change.
-While 0.7.0 is a draft it also gains the `enrichments` field (§4.1) and the
-enrichments of §4.9. Additive: the brackets were text before and remain text,
-and a consumer that knows neither reads the document exactly as before.
+While it was a draft, 0.7.0 also gained the `note_style` and `note_form`
+fields (§4.1) and the rule for where an anchor stands against the punctuation
+(§4.3, Placement): as the source set it, which is what the reference producer
+has always written. Additive: the fields are optional, and the rule names a
+practice, not a change. It gained the `enrichments` field (§4.1) and the
+enrichments of §4.9 as well. Additive: the brackets were text before and
+remain text, and a consumer that knows neither reads the document exactly as
+before.
 It states, too, that a consumer keeps the lines of the front matter (§4.4),
 which the reference producer has always written line by line and its
 typesetter has always set so.
+
+0.7.0 is the first version released rather than drafted. Every version before
+it was marked a draft and grew while it was one; from 0.7.0 on, what a
+released version says changes only by a new version.
 
 Producers SHOULD state the spec version they target, in the document's
 `format_version` field (§4.1) and in tool `--version` output. Until version
@@ -987,7 +993,7 @@ What each family tool may rely on, stated once:
   SHOULD emit the address of §4.7 — page, occurrence, wording — rather than an
   identifier of its own index, so that the citation resolves against the
   document alone.
-- **Translation (archillator).** `<dnt>` protection per §7; structural markers
+- **Translation (archillator, translatio).** `<dnt>` protection per §7; structural markers
   carried over by briefing contract; strip rules that restore a clean target
   document. A citation address therefore survives translation.
 - **Humans.** The review copy and the decision sidecar contain every doubt the
