@@ -2774,8 +2774,20 @@ def _regions_and_notes(pages: list, fn_blocks: list, page_headers: list, cleaned
                 runs[-1].append(pos)
             else:
                 runs.append([pos])
+    # And the parts that open in the middle of a page, under a contribution's
+    # last paragraph (endnotes.inline_parts): in page order with the others,
+    # each annotating the text since the part before it.
+    taken = {pos for run in runs for pos in run}
+
+    def lines_of(pos: int) -> list[str]:
+        return endnotes_mod.page_lines(pages[pos], fn_blocks[pages[pos].index - 1])
+
+    units: list[tuple[int, list[int], dict]] = (
+        [(run[0], run, {}) for run in runs]
+        + [(min(part), [], part) for part in endnotes_mod.inline_parts(pages, taken, lines_of)])
+    units.sort(key=lambda u: u[0])
     since = 0
-    for notes_at in runs:
+    for first, notes_at, inline in units:
         stream: list[tuple[int, str]] = []
         for pos in notes_at:
             p = pages[pos]
@@ -2785,15 +2797,29 @@ def _regions_and_notes(pages: list, fn_blocks: list, page_headers: list, cleaned
             lines = (_without_folio(cleaned[p.index - 1].split("\n"), p)
                      + list(fn_blocks[p.index - 1] or []))
             stream += [(pos, ln) for ln in lines]
+        if notes_at:
+            # A part the regions named may run on past its pages.
+            inline = endnotes_mod.run_on(
+                pages, taken, lines_of, notes_at[-1], endnotes_mod.read_notes(stream))
+        for pos, (start, end) in sorted(inline.items()):
+            stream += [(pos, ln) for ln in lines_of(pos)[start:end]]
         part = endnotes_mod.read_notes(stream)
         if part.collections:
-            endnotes_mod.apply_skeleton(pages, notes_at, part)
-            scope = [pos for pos in range(since, notes_at[0])
+            if notes_at:
+                endnotes_mod.apply_skeleton(pages, notes_at, part)
+            endnotes_mod.apply_inline(pages, inline, part, lines_of)
+            last = max([*notes_at, *inline])
+            # The text above a head on the part's first page is its own; what
+            # follows the part's end on its last page is the next contribution's.
+            upto = first if notes_at else first + 1
+            since_next = last if inline.get(last, (0, None))[1] is not None else last + 1
+            scope = [pos for pos in range(since, upto)
                      if pages[pos].mode == "main" and pages[pos].region not in APPARATUS]
-            since = notes_at[-1] + 1
+            since = since_next
             bound = endnotes_mod.bind(pages, part, scope)
             print(
-                f"Endnotes: {sum(r[1] for r in bound.rows)} in "
+                f"Endnotes{'' if notes_at else ' (opening mid-page)'}: "
+                f"{sum(r[1] for r in bound.rows)} in "
                 f"{plural(len(bound.rows), 'collection')}, markers {bound.form}: "
                 f"{bound.found} found, {bound.hanging} hanging, "
                 f"{bound.unbound} left in the notes part",

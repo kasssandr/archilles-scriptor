@@ -73,6 +73,47 @@ _MAX_LOST = 6
 _GLUED = glued_marker()
 # A raised marker the OCR set as a line of its own.
 _ALONE = re.compile(r"^(\d{1,3})$")
+# A number the text layer set apart digit by digit: Fides reads "1 0 Boyle
+# 2008", "201 5", "1 95–21 9".
+_SPLIT_START = re.compile(r"^(\d)((?: \d){1,2})([.)]?\s+\S.*)$")
+
+
+_SPLIT_TAIL = re.compile(r" (\d)(?=$|[^\w\-–—/\]])")
+
+
+def _join_split_numbers(lines: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """A note opening whose number the text layer split, joined -- only where
+    the joined number is the one the count expects, so that a line of a note
+    running ("1 982: 38–52") stays as it is."""
+    def joined(s: str) -> int | None:
+        m = _SPLIT_START.match(s)
+        return int(m.group(1) + m.group(2).replace(" ", "")) if m else None
+
+    def number(s: str) -> int | None:
+        n = NOTE_START.match(s)
+        return int(n.group(1)) if n else None
+
+    def count_restarts(k: int, expected: int) -> bool:
+        # A 1 starts the count again only where a 2 follows before the
+        # number the old count expects.
+        for _pos, s in lines[k + 1:]:
+            if expected in (number(s), joined(s)):
+                return False
+            if number(s) == 2:
+                return True
+        return True
+
+    out, expected = [], 1
+    for k, (pos, s) in enumerate(lines):
+        if joined(s) == expected:
+            m = _SPLIT_START.match(s)
+            s = m.group(1) + m.group(2).replace(" ", "") + m.group(3)
+        if number(s) == expected:
+            expected += 1
+        elif number(s) == 1 and count_restarts(k, expected):
+            expected = 2
+        out.append((pos, s))
+    return out
 
 
 @dataclass
@@ -120,7 +161,7 @@ def read_notes(stream: list[tuple[int, str]]) -> NotesPart:
     Books" directly over "1. From biblion …".
     """
     lines = [(pos, read_mark(line)[0].strip()) for pos, line in stream]
-    lines = [(pos, s) for pos, s in lines if s]
+    lines = _join_split_numbers([(pos, s) for pos, s in lines if s])
     if not lines:
         return NotesPart([], {})
     lengths = sorted(len(s) for _pos, s in lines)
@@ -271,6 +312,13 @@ def _candidates(pages, scope: list[int], form: str):
                     continue
                 for m in _GLUED.finditer(text):
                     yield pos, k, m.start(1), m.end(1), int(m.group(1))
+                    # The text layer may have split it: "tyrant1 3 of" is
+                    # note 13 (Fides). Both readings go to the walk, whose
+                    # count takes the one it expects.
+                    split = _SPLIT_TAIL.match(text, m.end(1))
+                    if split and len(m.group(1)) < 3:
+                        yield (pos, k, m.start(1), split.end(1),
+                               int(m.group(1) + split.group(1)))
 
 
 def _walk(collections: list[Collection], candidates) -> dict[tuple[int, int], tuple]:
@@ -291,11 +339,14 @@ def _walk(collections: list[Collection], candidates) -> dict[tuple[int, int], tu
             break
         n = cand[4]
         size = len(collections[c].notes)
-        # A collection begins with its 1, and a number past the one expected
-        # stands for lost markers only where the count goes on from it: on
-        # bare text a stray "5" before the chapter opens took Van der Toorn's
-        # ninth collection for one that had lost its first four.
-        skips = n > expected and (expected == 1 or next_of(i, {n + 1, expected}) == expected)
+        # A number past the one expected stands for lost markers only where
+        # the count goes on from it: on bare text a stray "5" before the
+        # chapter opens took Van der Toorn's ninth collection for one that had
+        # lost its first four. A collection whose 1 is lost begins at its 2
+        # only where its 3 comes next: Fides sets the 1 apart behind a
+        # quotation mark, "contexts.” 1 His", where no glued marker is read.
+        goes_on = next_of(i, {n + 1, expected})
+        skips = n > expected and (goes_on == expected or (expected == 1 and goes_on is None))
         # And its 1 is the last 1 before its 2: a stray one on the chapter
         # before's last page put Van der Toorn's 9.1 three pages early.
         early = n == expected == 1 and size > 1 and next_of(i, {1, 2}) == 1
@@ -404,12 +455,185 @@ def _keep_in_part(pages, note: EndNote) -> None:
     pages[note.page].body_lines.append(f"{note.number} {note.text}")
 
 
+# A notes part that opens in the middle of a page: a collected volume sets
+# each contribution's notes under its last paragraph -- "Notes", the notes,
+# then "References" -- and the regions, which are a page's, never see it
+# (Geertz, *Origins of Religion, Cognition and Culture*: 15 of 18 such parts;
+# Augoustakis, *Fides in Flavian Literature*: 12 of 13). The singular is a head
+# only here, where a note 1 must follow it.
+_SINGLE_HEAD = re.compile(r"^(?:note|anmerkung|nota|remarque)$", re.I)
+# Lines between the head and note 1: a note of thanks without a number may
+# come first (Fides: "My thanks to …" over "1 Coins displaying …").
+_FIRST_NOTE_WITHIN = 8
+
+
+def _text(line: str) -> str:
+    return read_mark(line)[0].strip()
+
+
+def _notes_head(line: str) -> bool:
+    s = _text(line)
+    return region_of_heading(s) == "notes" or bool(_SINGLE_HEAD.match(s))
+
+
+def _first_note_follows(lines: list[str]) -> bool:
+    seen = 0
+    for line in lines:
+        s = _text(line)
+        if not s:
+            continue
+        if (m := NOTE_START.match(s)) is not None:
+            return int(m.group(1)) == 1
+        if region_of_heading(s) is not None:
+            # another head first: this one heads no notes
+            return False
+        seen += 1
+        if seen >= _FIRST_NOTE_WITHIN:
+            break
+    return False
+
+
+def _stop(lines: list[str], start: int) -> int | None:
+    """Where the notes part ends on this page: at the head of the next region
+    ("References") or a heading placed as one; None where it runs to the end."""
+    for k in range(start, len(lines)):
+        s = _text(lines[k])
+        if not s:
+            continue
+        region = region_of_heading(s)
+        if (region is not None and region != "notes") or (read_mark(lines[k])[2] or 0) > 0:
+            return k
+    return None
+
+
+def _opens(line: str, expected: int) -> bool:
+    """The line opens the note the count expects, its number split by the
+    text layer or not ("1 3 Courrier 201 4")."""
+    s = _text(line)
+    m = NOTE_START.match(s)
+    if m is not None and int(m.group(1)) == expected:
+        return True
+    m = _SPLIT_START.match(s)
+    return m is not None and int(m.group(1) + m.group(2).replace(" ", "")) == expected
+
+
+def _count(lines: list[str], expected: int) -> int:
+    """The note the count expects after these lines: each opening of the
+    expected number moves it on."""
+    for line in lines:
+        if _opens(line, expected):
+            expected += 1
+    return expected
+
+
+def _goes_on(lines: list[str], end: int | None, expected: int) -> bool:
+    """A page the part runs on to opens the note the count expects before the
+    part ends there; above it the note before may still be running (Fides
+    p. 38: note 7 goes on for four lines, then "8 It is worth noting …")."""
+    return any(_opens(line, expected) for line in lines[:end])
+
+
+def page_lines(page, block: list[str] | None) -> list[str]:
+    """A page's lines as one sequence: the running text, then the small type
+    cut off below it where the cut made footnotes of it. A notes part set in
+    small type lands there whole -- Fides p. 104 has its "NOTES" in the block,
+    pp. 65 and 105 nothing but notes."""
+    if page.footnotes and block:
+        return list(page.body_lines) + list(block)
+    return list(page.body_lines)
+
+
+def _runs_on(pages, taken: set[int], lines_of, q: int, expected: int,
+             part: dict[int, tuple[int, int | None]]) -> int:
+    """Carry a part from page ``q`` onto the pages that open the note the
+    count expects; returns the last page it covers."""
+    while q + 1 < len(pages):
+        following = lines_of(q + 1)
+        ahead = _stop(following, 0)
+        if (q + 1 in taken or pages[q + 1].mode != "main"
+                or not _goes_on(following, ahead, expected)):
+            break
+        q += 1
+        part[q] = (0, ahead)
+        expected = _count(following[:ahead], expected)
+        if ahead is not None:
+            break
+    return q
+
+
+def inline_parts(pages, taken: set[int], lines_of) -> list[dict[int, tuple[int, int | None]]]:
+    """The notes parts that open in the middle of a page, each as the lines it
+    holds on every page it covers: {page position: (first line, end or None)},
+    counted in ``lines_of(position)`` (``page_lines``).
+
+    A head ("Notes", "Anmerkungen", "Note") on a page of running text opens one
+    where note 1 follows it; the part runs to the head of the next region or a
+    placed heading, over the page end only onto a page that opens the note
+    the count expects. Pages of a notes part the regions named (``taken``)
+    are not asked.
+    """
+    out: list[dict[int, tuple[int, int | None]]] = []
+    pos = 0
+    while pos < len(pages):
+        page = pages[pos]
+        if (pos in taken or page.mode != "main"
+                or page.region not in (None, "main", "bibliography")):
+            pos += 1
+            continue
+        lines = lines_of(pos)
+        nxt = lines_of(pos + 1) if pos + 1 < len(pages) else []
+        k = next((k for k, line in enumerate(lines)
+                  if _notes_head(line) and _first_note_follows(lines[k + 1:] + nxt)), None)
+        if k is None:
+            pos += 1
+            continue
+        end = _stop(lines, k + 1)
+        part = {pos: (k, end)}
+        q = pos if end is not None else _runs_on(
+            pages, taken, lines_of, pos, _count(lines[k + 1:], 1), part)
+        out.append(part)
+        pos = q + 1
+    return out
+
+
+def run_on(pages, taken: set[int], lines_of, last: int, part: NotesPart) -> dict[int, tuple[int, int | None]]:
+    """The pages a notes part the regions named runs on to, past its last
+    page: Fides p. 78 opens one under the text, the regions take that page
+    for the notes, and the notes go on to p. 82."""
+    if not part.collections or not part.collections[-1].notes:
+        return {}
+    more: dict[int, tuple[int, int | None]] = {}
+    _runs_on(pages, taken, lines_of, last, part.collections[-1].notes[-1].number + 1, more)
+    return more
+
+
+def apply_inline(pages, part_lines: dict[int, tuple[int, int | None]], part: NotesPart,
+                 lines_of) -> None:
+    """A notes part inside pages of text: its lines leave for the definitions,
+    its heads stay where they stood, the text around it is untouched. Where
+    it reaches into the small type cut off below, that was no footnotes."""
+    for pos, (start, end) in part_lines.items():
+        page = pages[pos]
+        lines = lines_of(pos)
+        body = len(page.body_lines)
+        # The head stands as a line of its own: what follows it on the page --
+        # a note of thanks without a number -- is not its continuation.
+        kept = [x for line in part.skeleton.get(pos, [])
+                for x in ([line, ""] if _notes_head(line) else [line])]
+        page.body_lines = (lines[:start] + kept
+                           + (lines[end:] if end is not None else []))
+        if len(lines) > body and (end is None or end > body):
+            page.footnotes = {}
+            page.fn_continuation = None
+
+
 def apply_skeleton(pages, positions: list[int], part: NotesPart) -> None:
     """The notes pages keep their heads and the text before the first note;
     everything else on them has left for the definitions."""
     for pos in positions:
         page = pages[pos]
-        page.body_lines = list(part.skeleton.get(pos, []))
+        page.body_lines = [x for line in part.skeleton.get(pos, [])
+                           for x in ([line, ""] if _notes_head(line) else [line])]
         page.footnotes = {}
         page.fn_continuation = None
         page.notes_part = True

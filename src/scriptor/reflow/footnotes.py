@@ -151,7 +151,9 @@ SUPERSCRIPT_DIGITS = str.maketrans({
 #   Fried's *Karl der Große* p. 85 started its count again.
 # * ``joiner`` -- not after a colon, a dash, a slash or an opening bracket,
 #   nor before a dash, a slash or a closing bracket: "12:9" is a verse,
-#   "29–30" a range, "[12]" a marker already placed (Van der Toorn).
+#   "29–30" a range, "[12]" a marker already placed (Van der Toorn). A colon
+#   behind a letter is the exception: "Thessander:31" leads into a block
+#   quotation (Augoustakis, *Fides in Flavian Literature*: 17 of its notes).
 # * ``digit_range`` -- the narrow form of ``joiner``: not after a digit's dash
 #   or slash. "14–20", "S. 58–60", "1198/99" are a range and a double year.
 # * ``digit_colon`` -- the other narrow form: not after a digit's colon,
@@ -192,6 +194,9 @@ def glued_marker(numbers=None, exclude: frozenset[str] = GLUED_EXCLUSIONS) -> re
     else:
         number = "|".join(str(n) for n in sorted(set(numbers), reverse=True))
     before = r"\s\d" + (r":\-–—/\[(" if "joiner" in exclude else "")
+    # Behind a letter a colon carries a marker even where ``joiner`` holds:
+    # "Thessander:31" over a block quotation (Fides p. 117).
+    after_letter = r"|(?<=[^\W\d_]:)" if "joiner" in exclude else ""
     behind = ((r"(?<!\d\.)" if "digit_period" in exclude else "")
               + (r"(?<!\d,)" if "digit_comma" in exclude else "")
               + (r"(?<!\d[\-–—/])" if "digit_range" in exclude else "")
@@ -201,7 +206,8 @@ def glued_marker(numbers=None, exclude: frozenset[str] = GLUED_EXCLUSIONS) -> re
         after = rf"(?=$|[^{barred}:]|:(?!\d))"
     else:
         after = rf"(?=$|[^{barred}])"
-    return re.compile(rf"(?<=[^{before}]){behind}({number}){after}", re.MULTILINE)
+    return re.compile(rf"(?:(?<=[^{before}]){after_letter}){behind}({number}){after}",
+                      re.MULTILINE)
 
 
 # An asterisk set as a note marker: glued to the word before it, standing
