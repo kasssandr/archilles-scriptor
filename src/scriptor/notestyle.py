@@ -29,17 +29,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from scriptor.languages import NOT_ATTESTED
+
 STYLES = ("after", "before", "german")
 
-# The norm of a language's typesetting. ``either`` is a language whose own
-# authorities allow both sides: Spanish (the RAE's Ortografía names a "French"
-# and an "English" system and leaves the choice to the publisher), Italian (no
-# one rule: Einaudi and most university presses set before, Ca' Foscari and
-# others after). German allows both by what the note concerns. A language
-# without an entry has no norm here: its settings keep the original's
-# convention, as they do under every norm that allows it.
-NORMS = {"en": "after", "fr": "before", "ru": "before",
-         "de": "german", "es": "either", "it": "either"}
+# The norm of a language's typesetting, for every language of the catalogue
+# (languages.py; tests/test_notestyle.py holds the two together). ``either``
+# is a language whose own authorities allow both sides: Spanish (the RAE's
+# Ortografía names a "French" and an "English" system and leaves the choice
+# to the publisher), Italian (no one rule: Einaudi and most university
+# presses set before, Ca' Foscari and others after). German allows both by
+# what the note concerns, and so does Dutch (Team Taaladvies, Vlaanderen,
+# "Voetnootcijfer (positie)": before the period for the last word, after it
+# for the sentence). Portuguese sets after (ABNT NBR 10520, Brazil; for
+# Portugal no rule was found). Latin has no typesetting of its own: an
+# edition follows its publisher's language, so there is no norm to set, and
+# a setting in Latin keeps the original's convention.
+NORMS = {"de": "german", "en": "after", "fr": "before", "it": "either",
+         "es": "either", "pt": "after", "nl": "german", "ru": "before",
+         "la": NOT_ATTESTED}
 
 # What a norm allows.
 _ALLOWS = {"after": {"after"}, "before": {"before"},
@@ -155,7 +163,7 @@ def resolve(choice: str, original: str | None, lang: str | None,
         raise ValueError(f"unknown note style {choice!r} (known: {', '.join(CHOICES)})")
     if choice in ("after", "before"):
         return choice
-    norm = NORMS.get((lang or "").split("-")[0].lower())
+    norm = NORMS.get((lang or "").split("-")[0].lower()) or None
     if choice == "target":
         return norm if norm in ("after", "before") else None
     if choice == "original" or not translation or norm is None or original is None:
