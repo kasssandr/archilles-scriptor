@@ -347,7 +347,10 @@ by line, cites the original in the volume's language, and says how it was set:
 German in the manner of the German humanities, every other language in
 Chicago's. The citation comes from the master's header: `title`, `author`,
 `journal` or `publisher`, and where given `place`, `year` (or `published`) and
-`doi`.
+`doi`. A translation carries its own title in `title` and the original's in
+`original_title`, and the colophon says it is one: from `original_language`,
+`translator` (a person) and `translated_with` (a tool or model, which says the
+translation was made with the help of AI).
 
 ## The bundle
 
