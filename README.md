@@ -83,7 +83,8 @@ a 400-page volume is not.
 Working: three text ingestion paths, the reflow, Pandoc footnotes, the
 confidence layer, within-document glyph learning that carries across a
 corrected corpus, the decision loop, a translation profile, and a DOCX footnote
-binder. 1,450 tests, about 16,500 lines of Python. It has been run against real
+binder; and it sets a master as a PDF, an EPUB or a Word document. 1,891 tests,
+about 26,000 lines of Python. It has been run against real
 volumes (Baynes, *Byzantium*; Snell, *Die Entdeckung des Geistes*), which is
 where most of the edge cases came from.
 
