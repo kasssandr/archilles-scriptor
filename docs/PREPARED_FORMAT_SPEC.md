@@ -110,6 +110,7 @@ note_style: after (905 after punctuation, 0 before, 72 beside a word)
 | `pagination` | How far the page markers of this document can be trusted: which edge the volume paginates at, and the share of pages whose label something corroborated rather than merely asserted. Free text, meant to be read; the machine-readable form is the sidecar of §6.3. |
 | `note_style` | On which side of the punctuation the volume sets its note numbers (§4.3, Placement): `after`, `before` or `german` (both, by what the note concerns), then the count it was measured from. The first word is the value; a consumer that does not know it reads the anchors as they stand. Absent where the volume has too few anchors to tell. |
 | `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the source printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
+| `enrichments` | The labels of the corrigenda and addenda the document adds to the text (§4.9), separated by semicolons: `enrichments: Engl. Ausg.; 1912; Nachtrag`. A label stands for every one that begins with it. Absent where the document adds none, or only translations, whose labels are known. |
 | `structure` | How the producer read the volume's division: how many depths, which depth carries the chapters, how many headings and where they came from. Free text, meant to be read; the machine-readable form is the sidecar of §6.5. |
 
 `pagination` exists because a marker cannot carry its own provenance. `[p. 47]`
@@ -454,6 +455,39 @@ transcription remains the text a consumer searches and reads aloud. A setting of
 on its verso where that page is a verso (II, 2); before a recto page (1, 197)
 the title page gets a verso of its own, so that recto and verso stay those of
 the source.
+
+### 4.9 Enrichments
+
+An enrichment is what a later hand adds to the text beyond what its author
+wrote: the translation of a passage in a third language, the reading of the
+print where the text is corrected, what a later edition adds or corrects, an
+author's addendum set at the place it concerns. It stands in square brackets
+behind that place, opened by a label and a colon, and closes on the same line:
+
+```
+… *patre genitus* [Transl.: “born of a father who …”]
+… wegen seiner kilikischen [1912: makedonischen] Statthalterschaft …
+… mit Scribonia. [Engl. Ausg.: Doch s. Syme, *JRS* 50, 1960, 13 ff.]
+- [Engl. Ausg.: Faustus Cornelius Sulla, Quaestor 54, Sohn des Dictators.]
+```
+
+A translation is opened by the word for "translation" in the language of the
+document: `Transl.`, `Übers.`, `Trad.`, `Vert.`, `Tłum.`, `Překl.`, `Пер.`,
+`תרגום`. These labels are known and need no declaration. Every other label is
+declared in the `enrichments` field (§4.1), because an author sets brackets
+too and a consumer cannot tell them apart by their shape; a bracket whose
+label is neither known nor declared is the author's. A correction puts the
+corrected reading in the text and the print's reading in the bracket. A
+bracket inside an enrichment (`[verderbt]`) belongs to it. An enrichment may
+also be a block of its own, such as a line a later edition adds to a list.
+
+The enrichments are text: a consumer that does not know this section reads
+them as the brackets they are, and §4.6 applies. A document that carries them
+is a *study version*; a setting of it MAY leave them out, which gives the
+*reading version*, set them as a series of notes of their own, or leave them
+in the text (`scriptor typeset` and `scriptor epub`, `--enrichments`). A
+setting that leaves them out says so, and says that a corrected reading then
+stands in the text unmarked.
 
 ## 5. Confidence flags (review copy only)
 
@@ -915,6 +949,9 @@ While 0.7.0 is a draft it also gains the `note_style` and `note_form` fields (§
 where an anchor stands against the punctuation (§4.3, Placement): as the
 source set it, which is what the reference producer has always written.
 Additive: the field is optional, and the rule names a practice, not a change.
+While 0.7.0 is a draft it also gains the `enrichments` field (§4.1) and the
+enrichments of §4.9. Additive: the brackets were text before and remain text,
+and a consumer that knows neither reads the document exactly as before.
 
 Producers SHOULD state the spec version they target, in the document's
 `format_version` field (§4.1) and in tool `--version` output. Until version

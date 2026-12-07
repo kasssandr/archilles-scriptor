@@ -198,6 +198,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --profile synopse: the original's PDF, set in front of every page "
                          "so that a viewer showing two pages shows original and translation side "
                          "by side (one file, readable offline)")
+    ts.add_argument("--overrun", choices=("extended", "extra"), default="extended",
+                    help="with --profile synopse, a page that needs more room than the "
+                         "original's: extended runs as long as it needs; extra keeps the "
+                         "original's proportions and runs on to an extra page (50a, 50b), "
+                         "beside which the original's page stands again")
     ts.add_argument("--size", type=float, default=None,
                     help="type size in pt for the whole volume (default: fitted, see --help of the module)")
     ts.add_argument("--lang", default=None,
@@ -224,11 +229,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     for parser in (ts, ep):
         parser.add_argument(
-            "--additions", choices=("notes", "inline"), default="notes",
-            help="translations added to the text ([Übers.: …]): notes sets them as a "
-                 "series of notes of their own, lettered a, b, c through the volume (after z "
-                 "from a again; Russian letters in a Russian text), a phrase of up to four words keeping its translation in the text; "
-                 "inline leaves them all in the text, as the master has them")
+            "--enrichments", "--additions", dest="additions",
+            choices=("notes", "inline", "none"), default="notes",
+            help="what is added to the text beyond the author's: translations ([Transl.: …]) "
+                 "and the corrigenda and addenda whose labels the master declares in its "
+                 "'enrichments' field ([1912: …], [Engl. Ausg.: …]). notes (the study version) "
+                 "sets them as a series of notes of their own, lettered a, b, c through the "
+                 "volume (after z from a again; Russian letters in a Russian text), one of up "
+                 "to four words and a line of its own staying in the text; inline leaves them "
+                 "all in the text, as the master has them; none leaves them out (the reading "
+                 "version)")
         parser.add_argument(
             "--note-style", choices=("auto", "original", "target", "after", "before"),
             default="auto",
@@ -426,7 +436,7 @@ def _dispatch(args, parser) -> int:
                             source_pages=args.source_pages, original=args.original,
                             note_style=args.note_style, added=args.additions,
                             running_heads=not args.no_running_heads,
-                            note_form=args.note_form)
+                            note_form=args.note_form, overrun=args.overrun)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
         return epub.main(args.src, args.out, args.lang, args.note_style, args.additions,

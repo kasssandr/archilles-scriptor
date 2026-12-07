@@ -1,5 +1,6 @@
-"""Translations added to a text, set as a lettered series of notes
-(typeset/additions.py, typeset/model.py)."""
+"""Enrichments of a text -- translations, corrigenda, addenda -- set as a
+lettered series of notes, in the text or not at all (typeset/additions.py,
+typeset/model.py)."""
 import pytest
 
 from scriptor.typeset import additions as ad
@@ -12,7 +13,7 @@ LONG_DE = "[Übers.: „Sohn eines Vaters, der Patricier, Consular und Triumphat
 def test_an_addition_is_found_with_the_brackets_inside_it():
     text = "a *x y* [Übers.: „er tötete, [verderbt], Adlige“] b [Trad.: « c »]"
     found = ad.find(text)
-    assert [text[s:e] for s, _c, e in found] == [
+    assert [text[f.start:f.end] for f in found] == [
         "[Übers.: „er tötete, [verderbt], Adlige“]", "[Trad.: « c »]"]
     assert ad.find("an unclosed [Übers.: „so") == []
     assert ad.find("[Handschr. *afficiat*]") == []
@@ -81,3 +82,136 @@ def test_the_note_sits_close_to_the_passage(tmp_path):
     i = next(k for k, r in enumerate(para["runs"]) if r["t"] == "note")
     assert para["runs"][i - 1]["s"].endswith("genitus")
     assert para["runs"][i + 1]["s"].startswith(",")
+
+
+# ----- corrigenda and addenda, declared by the document (spec §4.9) ---------
+
+DECLARED = ("Engl. Ausg.", "1912", "Nachtrag")
+
+
+def test_a_declared_label_is_found_and_a_label_stands_for_what_begins_with_it():
+    text = ("Im November [1912: Dezember] 63 [Engl. Ausg.: S. 33] und [Nachtrag S. 120: "
+            "mehr [verderbt] hier] so [19120: nein] [Anm.: des Autors] [Übers.: „ja“]")
+    found = ad.find(text, DECLARED)
+    assert [(text[f.start:f.end], f.translation) for f in found] == [
+        ("[1912: Dezember]", False), ("[Engl. Ausg.: S. 33]", False),
+        ("[Nachtrag S. 120: mehr [verderbt] hier]", False), ("[Übers.: „ja“]", True)]
+    # without the declaration a corrigendum is a bracket of the author's
+    assert [text[f.start:f.end] for f in ad.find(text)] == ["[Übers.: „ja“]"]
+
+
+def test_the_labels_come_from_the_metadata_field():
+    assert ad.declared({"enrichments": "Engl. Ausg.; 1912 ;Nachtrag; ; 1912"}) == DECLARED
+    assert ad.declared({}) == () and ad.declared(None) == ()
+
+
+def test_a_corrigendum_is_measured_by_its_own_words():
+    long = "Doch s. Syme, *JRS* 50, 1960, 13 ff."
+    # a translation behind one italic word stays; a corrigendum there does not
+    assert ad.short("der *nobilis*", long)
+    assert not ad.short("der *nobilis*", long, translation=False)
+    assert ad.short("der *nobilis*", "Dezember", translation=False)
+
+
+ENRICHED = """---
+title: Probe
+language: de
+enrichments: Engl. Ausg.; 1912; Nachtrag
+---
+
+[p. 1]
+
+Im November [1912: Dezember] 63 heiratete er Scribonia. [Engl. Ausg.: Doch s. Syme, *JRS* 50, 1960, 13 ff.] Seine Söhne, so {long} {long_de} und des M. Servilius (Nr. 419 [Engl. Ausg.: s. Syme, *Hermes* 92, 1964, 411 f.]).
+
+- M. Iuventius Laterensis [^1] [Engl. Ausg.: Praetor 51].
+- [Engl. Ausg.: Faustus Cornelius Sulla, Quaestor 54, Sohn des Dictators.]
+
+Der Autor schreibt [Anm.: dies bleibt] und [Handschr. *afficiat*].
+
+[^1]: Vgl. [Engl. Ausg.: S. 33] und *nobilis est* [Übers.: „ist adlig, und zwar von altem Haus“].
+""".format(long=LONG, long_de=LONG_DE)
+
+
+def _flat(runs):
+    return "".join(r.get("s", "") if r["t"] == "text" else "^" if r["t"] == "note" else ""
+                   for r in runs)
+
+
+def _texts(model, kind):
+    return [_flat(b["runs"]) for b in model["blocks"] if b["t"] == kind]
+
+
+def test_corrigenda_join_the_lettered_series_with_their_label(tmp_path):
+    model = document_model(_master(tmp_path, ENRICHED))
+    added = list(_notes_of(model).values())
+    assert [n["printed"] for n in added] == ["a", "b", "c"]
+    assert _flat(added[0]["runs"]).startswith("Engl. Ausg.: Doch s. Syme")
+    assert _flat(added[1]["runs"]).startswith("„Sohn eines Vaters")
+    para = _texts(model, "para")[0]
+    # short ones stay, the long ones are notes at their place
+    assert "November [1912: Dezember] 63" in para and "Scribonia.^ Seine" in para
+    assert "Nr. 419^)." in para
+    # a line of its own stays a line, a short one stays in its line
+    assert _texts(model, "item") == ["M. Iuventius Laterensis^ [Engl. Ausg.: Praetor 51].",
+                                     "[Engl. Ausg.: Faustus Cornelius Sulla, Quaestor 54, "
+                                     "Sohn des Dictators.]"]
+    # what is not declared is the author's
+    assert "[Anm.: dies bleibt]" in _texts(model, "para")[1]
+    assert model["meta"]["enrichments"] == {"mode": "notes", "translations": 2, "other": 6}
+
+
+def test_the_reading_version_leaves_them_all_out(tmp_path):
+    model = document_model(_master(tmp_path, ENRICHED), added="none")
+    assert not _notes_of(model)
+    para = _texts(model, "para")[0]
+    assert para.startswith("Im November 63 heiratete er Scribonia. Seine Söhne")
+    assert "genitus* und" not in para and "genitus und des M. Servilius (Nr. 419)." in para
+    assert _texts(model, "item") == ["M. Iuventius Laterensis^."]
+    note = _flat(model["notes"]["1"]["runs"])
+    assert note == "Vgl. und nobilis est."
+    everything = str(model["blocks"]) + str(model["notes"])
+    assert "Engl. Ausg." not in everything and "Übers." not in everything
+    assert "1912" not in everything and "[Anm.: dies bleibt]" in everything
+
+
+def test_the_colophon_says_what_was_done_with_them():
+    from scriptor.typeset.colophon import enrichments as note
+
+    left_out = {"additions": 0, "enrichments": {"mode": "none", "translations": 2, "other": 6}}
+    assert "Übersetzungen und Korrigenda" in note(left_out, "de")
+    assert "verbesserte Lesart ohne Kennzeichnung" in note(left_out, "de")
+    assert "corrected reading stands unmarked" in note(left_out, "en")
+    lettered = {"additions": 3, "enrichments": {"mode": "notes", "translations": 2, "other": 6}}
+    assert note(lettered, "de").startswith(" Übersetzungen und Korrigenda, die dem Text")
+    assert "als Fußnoten mit Buchstaben" in note(lettered, "de")
+    assert "als Noten mit Buchstaben" in note(lettered, "de", "notes")
+    assert note(lettered, "en").startswith(" Translations and corrigenda added to the text are "
+                                           "footnotes lettered a, b, c")
+    only_tr = {"additions": 3, "enrichments": {"mode": "notes", "translations": 3, "other": 0}}
+    assert "kurze Wendungen" in note(only_tr, "de")
+    assert "short phrases keep theirs" in note(only_tr, "en-GB")
+    none = {"additions": 0, "enrichments": {"mode": "none", "translations": 0, "other": 0}}
+    assert note(none, "de") == "" and note(none, "en") == ""
+
+
+def test_the_colophon_speaks_the_language_of_the_volume():
+    from scriptor.typeset import colophon
+
+    model = {"meta": {"master": "a.md", "lang": "fr", "format_version": "0.7.0", "flow": False},
+             "blocks": []}
+    assert colophon.pdf(model, "reference").startswith("Set anew from the Scriptor master “a.md”")
+    model["meta"]["lang"] = "de-AT"
+    assert colophon.pdf(model, "extra").startswith("Neusatz aus dem Scriptor-Master „a.md“")
+    assert "Zusatzseite (50a, 50b)" in colophon.pdf(model, "extra")
+    model["meta"]["flow"] = True
+    assert "am Rand, und ein Strich" in colophon.pdf(model, "reference", marks="margin")
+    assert "in eckigen Klammern im Text" in colophon.pdf(model, "reference")
+    assert colophon.docx(model, "en").startswith("Set as a Word document")
+
+
+def test_the_option_has_its_new_name_and_keeps_the_old():
+    from scriptor.cli import build_parser
+
+    parser = build_parser()
+    assert parser.parse_args(["epub", "x.md", "--enrichments", "none"]).additions == "none"
+    assert parser.parse_args(["typeset", "x.md", "--additions", "inline"]).additions == "inline"

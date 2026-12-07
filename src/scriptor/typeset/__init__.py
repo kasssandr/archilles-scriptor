@@ -7,12 +7,15 @@ page, and the two are labelled ``50a`` and ``50b`` instead of pushing the
 rest of the volume out of step. In the ``tablet`` profile each source page is
 set on two pages in larger type, ``a`` on the left and ``b`` on the right of a
 tablet held sideways; a page that needs more takes four, never three, so that
-``a`` stays left. In the ``synopse`` profile each source page is set on
-exactly one page, as long as it needs to be: a page for the screen, read
-beside the original's page, never printed. Given the original's PDF
-(``original``), the synopse becomes one file of spreads: the original's
-page on the left, the translation's on the right, for any PDF viewer that
-shows two pages at a time, offline.
+``a`` stays left. In the ``synopse`` profile each source page is set on a
+page for the screen, read beside the original's page, never printed. Where it
+needs more room than the original's, it has two forms (``OVERRUNS``): the
+``extended`` page runs as long as it needs, exactly one page for every page of
+the source; the ``extra`` page has the size of the original's and runs on to an
+extra page, ``50a`` and ``50b``, beside which the original's page stands
+again. Given the original's PDF (``original``), the synopse becomes one file
+of spreads: the original's page on the left, the translation's on the right,
+for any PDF viewer that shows two pages at a time, offline.
 
 Every setting carries in its document information which page of the source
 PDF each of its pages stands for (``ScriptorSourcePages``), where the
@@ -40,6 +43,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from scriptor.typeset import colophon
 from scriptor.typeset.model import document_model
 
 TEMPLATE = Path(__file__).with_name("template.typ")
@@ -67,8 +71,14 @@ PROFILES: dict[str, dict] = {
         "top": 10, "bottom": 12, "inside": 10, "outside": 10,
         "size": 11.5, "min_size": 11.5, "note": 9.5, "folio": 8.5,
         "leading": 0.62, "indent": 1.2,
+        # The extra page: the size of the original's page (or, without the
+        # original, a page half as high again as wide), and a size of type
+        # fitted as the tablet's is, so that few pages need one.
+        "extra": {"min_size": 10.0, "ratio": 1.5},
     },
 }
+# The forms of a synopse page that needs more room than the original's.
+OVERRUNS = ("extended", "extra")
 FONTS = ["Libertinus Serif", "New Computer Modern"]
 # The share of source pages that may run over (and be split a/b) once the
 # size is chosen. The size is lowered for the whole volume, a quarter point at
@@ -93,7 +103,8 @@ class Report:
     missing_images: list[str] = field(default_factory=list)  # named, not found, left out
     note_style: dict | None = None       # {"original": …, "set": …} (scriptor.notestyle)
     note_form: dict | None = None        # {"original": …, "set": …} (notestyle.resolve_form)
-    additions: int = 0                   # added translations set as lettered notes
+    overrun: str = ""                    # the synopse's form: extended or extra (OVERRUNS)
+    additions: int = 0                   # enrichments set as lettered notes
 
     @property
     def overflow_share(self) -> float:
@@ -106,15 +117,15 @@ class Report:
         missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
                    if self.missing_images else []) + report(self.note_style) + report_form(
             self.note_form) + (
-            [f"Added translations as lettered notes: {self.additions}"] if self.additions else [])
+            [f"Enrichments as lettered notes: {self.additions}"] if self.additions else [])
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
                               f"Profile: {self.profile}, flowing, type {self.size:g} pt",
                               f"PDF pages: {self.pages}"] + missing)
         lines = [
             f"Written: {self.pdf}",
-            f"Profile: {self.profile} ({per} page{'s' if per > 1 else ''} per source page), "
-            f"type {self.size:g} pt"
+            f"Profile: {self.profile} ({per} page{'s' if per > 1 else ''} per source page"
+            + (f", {self.overrun} page" if self.overrun else "") + f"), type {self.size:g} pt"
             + (" (tried " + ", ".join(f"{s:g} pt: {r:.0%}" for s, r in self.tried) + ")"
                if len(self.tried) > 1 else ""),
             f"Source pages: {self.source_pages}, PDF pages: {self.pages}",
@@ -123,32 +134,6 @@ class Report:
                if self.overflow else ""),
         ]
         return "\n".join(lines + missing)
-
-
-def _provenance(model: dict, profile: str) -> str:
-    meta = model["meta"]
-    lettered = (" Übersetzungen, die dem Text hinzugefügt sind, stehen als Fußnoten mit "
-                "Buchstaben (a, b, c, durch den Band gezählt); kurze Wendungen "
-                "behalten ihre Übersetzung in eckigen Klammern im Text."
-                if meta.get("additions") else "")
-    per = PROFILES[profile]["per_page"]
-    how = ("Jede Seite der Vorlage steht auf einer eigenen Seite; reicht eine nicht, "
-           "folgen 50a, 50b." if per == 1 else
-           "Jede Seite der Vorlage steht auf zwei Seiten (a links, b rechts).")
-    if PROFILES[profile].get("auto_height"):
-        how = ("Jede Seite der Vorlage steht auf genau einer Seite, so lang wie nötig, "
-               "zum Lesen neben dem Original.")
-    if meta.get("flow"):
-        return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“, {date.today().isoformat()}. "
-                "Fließend gesetzt: Die Seitenzahlen sind die dieses Satzes; wo eine Seite "
-                "der Vorlage beginnt, steht ihre Zahl in eckigen Klammern im Text. "
-                "Zitiert wird nach der Vorlage." + lettered)
-    version = f", Format {meta['format_version']}" if meta["format_version"] else ""
-    titled = (" Die Titelseite ist die der Vorlage, als Bild."
-              if any(b["t"] == "titleimage" for b in model["blocks"]) else "")
-    return (f"Neusatz aus dem Scriptor-Master „{meta['master']}“{version}, "
-            f"{date.today().isoformat()}. Die Seitenzahlen am Fuß sind die der Vorlage. "
-            f"{how}{titled}{lettered}")
 
 
 def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], list[str]]:
@@ -237,15 +222,35 @@ def _to_roman(n: int) -> str:
     return out
 
 
-def _with_original(writer, own: list[str], pairs: list[list], original: Path) -> list[str]:
-    """Put the original's page in front of every page of a synopse setting,
-    so that a viewer showing two pages at a time shows them side by side.
+def _beside(front: list[str], marks: list[dict], total: int) -> list[tuple[str, int]]:
+    """For every page of a synopse setting, the page of the original it
+    stands beside: its label and which occurrence of that label it is (the
+    second "1" is the second "1"). A page of the front matter stands beside
+    the original's page of its own label; a page of the text beside the page
+    whose marker it follows, and so does an extra page."""
+    keys: list[tuple[str, int]] = []
+    seen: dict[str, int] = {}
+    for label in front:
+        seen[label] = seen.get(label, 0) + 1
+        keys.append((label, seen[label]))
+    seen = {}
+    starts = [m["page"] for m in marks] + [total + 1]
+    for i, m in enumerate(marks):
+        seen[m["label"]] = seen.get(m["label"], 0) + 1
+        keys += [(m["label"], seen[m["label"]])] * (starts[i + 1] - starts[i])
+    return keys[:total]
 
-    Which page of the original belongs to which: the pagination sidecar's
-    ``[label, pos]`` where there is one, else the original's page labels; a
-    label that recurs is matched by its occurrence (the second "1" with the
-    second "1"). A page without a partner -- the title, the contents -- gets
-    a blank page on its left. Returns the label of every page now.
+
+def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
+                   original: Path) -> None:
+    """Put the original's page in front of every page of a synopse setting,
+    so that a viewer showing two pages at a time shows them side by side;
+    ``keys`` says which page that is (``_beside``).
+
+    Which page of the original carries which label: the pagination sidecar's
+    ``[label, pos]`` where there is one, else the original's page labels. A
+    page without a partner -- the title, the contents -- gets a blank page
+    on its left.
     """
     import pypdf
     from pypdf.generic import NameObject
@@ -260,15 +265,9 @@ def _with_original(writer, own: list[str], pairs: list[list], original: Path) ->
     for label, idx in listed:
         seen[label] = seen.get(label, 0) + 1
         where[(label, seen[label])] = idx
-    count: dict[str, int] = {}
-    labels: list[str] = []
     # From the back, so that every index in front stays where it was.
-    partners = []
-    for label in own:
-        count[label] = count.get(label, 0) + 1
-        partners.append(where.get((label, count[label])))
-    for i in reversed(range(len(own))):
-        idx = partners[i]
+    for i in reversed(range(len(keys))):
+        idx = where.get(keys[i])
         if idx is not None and 0 <= idx < len(source.pages):
             writer.insert_page(source.pages[idx], i)
             page = writer.pages[i]
@@ -278,9 +277,35 @@ def _with_original(writer, own: list[str], pairs: list[list], original: Path) ->
         else:
             box = writer.pages[i].mediabox
             writer.insert_blank_page(width=box.width, height=box.height, index=i)
-    for label in own:
-        labels += [label, label]
-    return labels
+
+
+# The widths in millimetres an extra page may take from its original: a scan
+# whose pages declare a size far from any book's is scaled into them.
+EXTRA_WIDTH = (100.0, 230.0)
+
+
+def _page_size(original: Path | None, pairs: list[list], width: float,
+               ratio: float) -> tuple[float, float]:
+    """Width and height in millimetres of the extra page: those of the
+    original's page where its PDF is given, the middle value over its pages
+    of text, so that a plate or a folded map does not decide it; else
+    ``width`` and ``ratio`` times as high."""
+    sizes = []
+    if original is not None:
+        import pypdf
+
+        pages = pypdf.PdfReader(str(original)).pages
+        chosen = ([int(pos) - 1 for _, pos in pairs if 0 < int(pos) <= len(pages)]
+                  or range(len(pages)))
+        sizes = sorted((float(pages[i].mediabox.height) / float(pages[i].mediabox.width),
+                        float(pages[i].mediabox.width) * 25.4 / 72)
+                       for i in chosen if float(pages[i].mediabox.width) > 0)
+    if not sizes:
+        return width, round(width * ratio, 1)
+    ratio, width = sizes[len(sizes) // 2]
+    ratio = min(max(ratio, 1.0), 2.0)
+    width = min(max(width, EXTRA_WIDTH[0]), EXTRA_WIDTH[1])
+    return round(width, 1), round(width * ratio, 1)
 
 
 def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
@@ -300,7 +325,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
             source_pages: str | Path | None = None,
             original: str | Path | None = None, note_style: str = "auto",
             added: str = "notes", running_heads: bool = True,
-            note_form: str = "auto") -> Report:
+            note_form: str = "auto", overrun: str = "extended") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -316,12 +341,14 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
     ``note_style`` says on which side of the punctuation the note numbers
     stand (``scriptor.notestyle``): by default the original's, unless the
-    language the volume is set in forbids it. ``added`` says where translations
-    added to the text go (``typeset.additions``). ``note_form`` prints the
+    language the volume is set in forbids it. ``added`` says where the
+    enrichments go, as lettered notes, in the text or nowhere
+    (``typeset.additions``). ``note_form`` prints the
     numbers raised or raised with a bracket, by default as the original does.
     ``running_heads`` sets the
     volume's title and the chapter at the head of the page, where the profile
-    has room for them.
+    has room for them. ``overrun`` is the synopse's form where a page needs
+    more room than the original's (``OVERRUNS``).
     """
     import pypdf
 
@@ -331,14 +358,24 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         raise ValueError("an original goes along only with the synopse profile")
     if marks not in ("inline", "margin"):
         raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
+    if overrun not in OVERRUNS:
+        raise ValueError(f"unknown overrun {overrun!r} (known: {', '.join(OVERRUNS)})")
+    if overrun != "extended" and (profile != "synopse" or flow):
+        raise ValueError("an extra page goes along only with the synopse profile, not flowing")
     master, out = Path(master), Path(out)
+    pairs = _source_pages(master, source_pages)
     model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added,
                            note_form=note_form)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     prof["running_heads"] = running_heads and prof.get("running_heads", False)
+    extra = prof.pop("extra", None)
+    if overrun == "extra":
+        width, height = _page_size(Path(original) if original else None, pairs,
+                                   prof["width"], extra["ratio"])
+        prof.update(auto_height=False, width=width, height=height, min_size=extra["min_size"])
     if lang:
         model["meta"]["lang"] = lang
-    model["provenance"] = _provenance(model, profile)
+    model["provenance"] = colophon.pdf(model, overrun if profile == "synopse" else profile, marks)
 
     tried: list[tuple[float, float]] = []
     candidates = [size] if size is not None else []
@@ -375,7 +412,6 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)
-    pairs = _source_pages(master, source_pages)
     if pairs:
         writer.add_metadata({"/ScriptorSourcePages": json.dumps(pairs, ensure_ascii=False)})
     body = pmarks[0]["page"] - 1 if pmarks else total
@@ -387,11 +423,15 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
                               start=_front_start(body, first))
     if original is not None:
         # The synopsis in one file: the original's page on the left of every
-        # spread, the translation's page on the right.
+        # spread, the translation's page on the right, each with its label
+        # (beside an extra page: 50 on the left, 50b on the right).
         start = _front_start(body, pmarks[0]["label"] if pmarks else "")
-        own = [_to_roman(start + i) if i < body else labels[i] for i in range(total)]
-        for i, label in enumerate(_with_original(writer, own, pairs, Path(original))):
-            writer.set_page_label(i, i, prefix=label)
+        front = [_to_roman(start + i) for i in range(body)]
+        keys = _beside(front, pmarks, total)
+        _with_original(writer, keys, pairs, Path(original))
+        for i, ((left, _), right) in enumerate(zip(keys, front + labels[body:])):
+            writer.set_page_label(2 * i, 2 * i, prefix=left)
+            writer.set_page_label(2 * i + 1, 2 * i + 1, prefix=right)
         writer.page_layout = "/TwoPageLeft"
     elif flow and body < total:
         writer.set_page_label(body, total - 1, style="/D", start=1)
@@ -414,14 +454,16 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
                   flow=flow, missing_images=model["missing_images"],
                   note_style=model["meta"].get("note_style"),
                   note_form=model["meta"].get("note_form"),
-                  additions=model["meta"].get("additions", 0))
+                  additions=model["meta"].get("additions", 0),
+                  overrun=overrun if profile == "synopse" else "")
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
          check: bool = False, source_pages: Path | None = None,
          original: Path | None = None, note_style: str = "auto", added: str = "notes",
-         running_heads: bool = True, note_form: str = "auto") -> int:
+         running_heads: bool = True, note_form: str = "auto",
+         overrun: str = "extended") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -430,11 +472,12 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
               "pip install 'archilles-scriptor[pdf]' (typst, pypdf)")
         return 2
     out = out or Path.cwd() / (f"{src.stem}.{profile}{'.flow' if flow else ''}"
+                               f"{'.extra' if overrun == 'extra' else ''}"
                                f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks, source_pages=source_pages, original=original,
                      note_style=note_style, added=added, running_heads=running_heads,
-                     note_form=note_form)
+                     note_form=note_form, overrun=overrun)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept

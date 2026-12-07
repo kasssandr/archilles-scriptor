@@ -87,34 +87,52 @@ class _Inline:
     so that a paragraph cut at a page marker keeps its italics running."""
 
     def __init__(self, known_labels: set[str] | None, pages: bool = True,
-                 additions: dict | None = None) -> None:
+                 additions: dict | None = None, labels: tuple[str, ...] = (),
+                 strip: bool = False) -> None:
         self.known = known_labels
         self.pages = pages
         self.italic = False
         self.bold = False
-        # Where given, a translation added to the text (``additions``) becomes
-        # a note of its own series, kept here under "x1", "x2" …; else it
-        # stays in the text as the master has it.
+        # Enrichments (typeset.additions): where a dict is given, each becomes
+        # a note of its own series, kept here under "x1", "x2" …; with
+        # ``strip`` they are left out; else they stay in the text as the
+        # master has them. ``labels`` are the ones the document declares.
         self.additions = additions
+        self.labels = labels
+        self.strip = strip
 
     def runs(self, text: str) -> list[dict]:
-        if self.additions is None:
+        if self.additions is None and not self.strip:
             return self._runs(text)
         out: list[dict] = []
         pos = 0
-        for start, content, end in additions.find(text):
-            if additions.short(text[pos:start], text[content:end - 1]):
+        for f in additions.find(text, self.labels):
+            # One that is all there is (a line a later edition adds to a
+            # list) is a block of its own, not a remark on a place.
+            whole = not text[:f.start].strip() and not text[f.end:].strip(" .")
+            if self.strip and whole:
+                return []
+            if not self.strip and (whole or additions.short(
+                    text[pos:f.start], text[f.content:f.end - 1], f.translation)):
                 continue
-            out.extend(self._runs(text[pos:start]))
+            out.extend(self._runs(text[pos:f.start]))
             if out and out[-1]["t"] == "text":
                 out[-1]["s"] = out[-1]["s"].rstrip()
                 if not out[-1]["s"]:
                     out.pop()
+            pos = f.end
+            if self.strip:
+                if not out:
+                    while pos < len(text) and text[pos] in " \t":
+                        pos += 1
+                continue
             nid = f"x{len(self.additions) + 1}"
             inner = _Inline(self.known, pages=False)
-            self.additions[nid] = _trim(inner.runs(text[content:end - 1]))
+            # A corrigendum keeps its label in the note: "1912: Dezember"
+            # says what "Dezember" alone would not.
+            body = text[f.content if f.translation else f.start + 1:f.end - 1]
+            self.additions[nid] = _trim(inner.runs(body))
             out.append({"t": "note", "id": nid})
-            pos = end
         out.extend(self._runs(text[pos:]))
         return out
 
@@ -397,7 +415,7 @@ HEAD_MAX = 60
 
 def running_head(title: str) -> str:
     """The short form of ``title`` a running head carries. A bracket at its
-    end without a figure in it is a note on the file ("(mit Übersetzungen)",
+    end without a figure in it is a note on the file ("(with translations)",
     "(de)"), not part of the title; one with figures ("(1150–1250)") is."""
     s = " ".join(title.split())
     s = re.sub(r"\s*\([^()\d]*\)$", "", s) or s
@@ -731,6 +749,15 @@ def _definitions_to_end(text: str) -> str:
             + "\n\n".join(m.group(0).rstrip() for m in defs) + "\n")
 
 
+def _count_enrichments(doc, labels: tuple[str, ...], mode: str) -> dict:
+    """How many translations and how many other enrichments the text and its
+    notes carry, and what the setting does with them."""
+    found = [f for part in [doc.body, *(fn.definition for fn in doc.footnotes)]
+             for line in part.split("\n") for f in additions.find(line, labels)]
+    return {"mode": mode, "translations": sum(f.translation for f in found),
+            "other": sum(not f.translation for f in found)}
+
+
 def _letter_additions(blocks: list[dict], lang: str) -> dict[str, str]:
     """The letter every added translation is printed with, in reading order
     through the volume (``additions.letter``)."""
@@ -762,14 +789,16 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     With ``flow`` the blocks run on without the source's pages (``_flow``).
     ``note_style`` says on which side of the punctuation the note numbers are
     set (``scriptor.notestyle.resolve``); ``lang``, where the caller sets one,
-    is the language whose norm decides it. ``added`` says where translations
-    added to the text go (``additions``): ``notes`` gives them a lettered
-    series of their own, short phrases kept in the text; ``inline`` leaves
-    them all where the master has them. ``note_form`` says how the numbers
-    are printed, raised or raised with a bracket (``notestyle.resolve_form``).
+    is the language whose norm decides it. ``added`` says where the
+    enrichments go, translations and the corrigenda the document declares
+    (``additions``): ``notes`` gives them a lettered series of their own,
+    short ones kept in the text; ``inline`` leaves them all where the master
+    has them; ``none`` leaves them out, for the reading version. ``note_form``
+    says how the numbers are printed, raised or raised with a bracket
+    (``notestyle.resolve_form``).
     """
     if added not in additions.MODES:
-        raise ValueError(f"unknown mode {added!r} for additions (known: {', '.join(additions.MODES)})")
+        raise ValueError(f"unknown mode {added!r} for enrichments (known: {', '.join(additions.MODES)})")
     master = Path(master)
     bundle = load_bundle(master)
     if bundle is not None:
@@ -791,7 +820,9 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     sidecar = _notes_sidecar(master)
 
     added_notes: dict[str, list] = {}
-    inline = _Inline(known, additions=added_notes if added == "notes" else None)
+    labels = additions.declared(metadata)
+    inline = _Inline(known, additions=added_notes if added == "notes" else None,
+                     labels=labels, strip=added == "none")
     blocks: list[dict] = []
     for m in BLOCK_RE.finditer(doc.body):
         block = m.group(0)
@@ -845,7 +876,9 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
 
     notes = {nid: {"printed": printed.get(nid, "*"), "end": False, "back": False,
                    "added": True, "runs": runs} for nid, runs in added_notes.items()}
-    note_inline = _Inline(known, pages=False)
+    # In a note an enrichment stays, as a note cannot carry notes; only
+    # ``none`` takes it out there too.
+    note_inline = _Inline(known, pages=False, labels=labels, strip=added == "none")
     for fn in doc.footnotes:
         note_inline.italic = note_inline.bold = False
         n = sidecar.get(fn.ident, {})
@@ -872,6 +905,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             "note_style": {"original": original_style, "set": set_style},
             "note_form": {"original": original_form, "set": set_form},
             "additions": len(added_notes),
+            # What the text carries, whatever the setting does with it.
+            "enrichments": _count_enrichments(doc, labels, added),
             "short_title": running_head(title),
             # The left-hand head: the volume's title, or for an essay -- a text
             # of one chapter at most -- its author, as journals set it.
