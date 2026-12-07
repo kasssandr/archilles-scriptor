@@ -237,6 +237,11 @@ def build_parser() -> argparse.ArgumentParser:
                  "translation into English or Portuguese sets them after, into French or Russian before; "
                  "German, Dutch, Spanish and Italian allow both); original: as the master has them; target: the norm of the "
                  "language set in; after / before: that, throughout")
+        parser.add_argument(
+            "--note-form", choices=("auto", "superscript", "parenthesis"), default="auto",
+            help="how the note numbers are printed. auto: as the original prints them "
+                 "(the master's note_form; raised where it names none); superscript: "
+                 "raised, ¹; parenthesis: raised with a bracket, ¹), the older German form")
     ts.add_argument("--no-running-heads", action="store_true",
                     help="leave the head of the page empty (by default the volume's title "
                          "stands on the left-hand page, the chapter on the right; not in the "
@@ -420,10 +425,12 @@ def _dispatch(args, parser) -> int:
                             marks=args.marks, check=args.check,
                             source_pages=args.source_pages, original=args.original,
                             note_style=args.note_style, added=args.additions,
-                            running_heads=not args.no_running_heads)
+                            running_heads=not args.no_running_heads,
+                            note_form=args.note_form)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
-        return epub.main(args.src, args.out, args.lang, args.note_style, args.additions)
+        return epub.main(args.src, args.out, args.lang, args.note_style, args.additions,
+                         args.note_form)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)

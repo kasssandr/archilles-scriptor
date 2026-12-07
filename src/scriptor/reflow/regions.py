@@ -1046,7 +1046,8 @@ def marker(name: str) -> str:
 def render_metadata_block(chunking_strategy: str = "basic",
                           pagination: str | None = None,
                           structure: str | None = None,
-                          note_style: str | None = None) -> str:
+                          note_style: str | None = None,
+                          note_form: str | None = None) -> str:
     """The YAML metadata block of §4.1, as its own block.
 
     Declaration only: it says which conventions the file follows and how a
@@ -1068,6 +1069,7 @@ def render_metadata_block(chunking_strategy: str = "basic",
     ``note_style`` names where the volume sets its note numbers against the
     punctuation, with the count it was measured from (``scriptor.notestyle``).
     A translation keeps the block, so a setting of it knows the original's.
+    ``note_form`` names how it prints them, raised or raised with a bracket.
     """
     lines = [
         "---",
@@ -1080,6 +1082,8 @@ def render_metadata_block(chunking_strategy: str = "basic",
         lines.append(f"structure: {structure}")
     if note_style is not None:
         lines.append(f"note_style: {note_style}")
+    if note_form is not None:
+        lines.append(f"note_form: {note_form}")
     lines.append("---")
     return "\n".join(lines)
 

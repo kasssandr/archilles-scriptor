@@ -109,6 +109,7 @@ note_style: after (905 after punctuation, 0 before, 72 beside a word)
 | `chunking_strategy` | How a retrieval consumer should cut the text: `basic` cuts semantically and may drop the apparatus; `scientific` keeps a footnote marker and its definition in one chunk. |
 | `pagination` | How far the page markers of this document can be trusted: which edge the volume paginates at, and the share of pages whose label something corroborated rather than merely asserted. Free text, meant to be read; the machine-readable form is the sidecar of §6.3. |
 | `note_style` | On which side of the punctuation the volume sets its note numbers (§4.3, Placement): `after`, `before` or `german` (both, by what the note concerns), then the count it was measured from. The first word is the value; a consumer that does not know it reads the anchors as they stand. Absent where the volume has too few anchors to tell. |
+| `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the source printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
 | `structure` | How the producer read the volume's division: how many depths, which depth carries the chapters, how many headings and where they came from. Free text, meant to be read; the machine-readable form is the sidecar of §6.5. |
 
 `pagination` exists because a marker cannot carry its own provenance. `[p. 47]`
@@ -910,7 +911,7 @@ forms alike. What 0.4.0 added for headings — the marker after a heading
 addresses the heading too — is now needed only for older documents, and §4.2
 says how to recognise them. Additive in that sense: nothing an older consumer
 relies on is redefined, and no document written before is rewritten.
-While 0.7.0 is a draft it also gains the `note_style` field (§4.1) and states
+While 0.7.0 is a draft it also gains the `note_style` and `note_form` fields (§4.1) and states
 where an anchor stands against the punctuation (§4.3, Placement): as the
 source set it, which is what the reference producer has always written.
 Additive: the field is optional, and the rule names a practice, not a change.

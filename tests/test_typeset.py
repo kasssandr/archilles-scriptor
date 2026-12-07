@@ -137,6 +137,21 @@ def test_the_printed_number_comes_from_the_notes_sidecar_and_note_0_is_a_star(tm
     assert m["notes"]["7"]["printed"] == "*"
 
 
+
+def test_the_note_form_of_the_original_is_printed_unless_another_is_asked(tmp_path):
+    body = "Ein Wort [^1] und [^2].\n\n[^1]: Erste.\n\n[^2]: Zweite.\n"
+    extra = 'note_form: parenthesis (40 of 42 notes numbered "1)")\n'
+    m = document_model(_master(tmp_path, body, extra=extra, notes={1: 1, 2: 0}))
+    assert m["notes"]["1"]["printed"] == "1)"
+    assert m["notes"]["2"]["printed"] == "*)"
+    assert m["meta"]["note_form"] == {"original": "parenthesis", "set": "parenthesis"}
+    m = document_model(_master(tmp_path, body, extra=extra), note_form="superscript")
+    assert m["notes"]["1"]["printed"] == "1"
+    # a master that names no form prints raised numbers
+    m = document_model(_master(tmp_path, body))
+    assert m["notes"]["1"]["printed"] == "1"
+
+
 def test_a_translation_is_hyphenated_in_its_own_language_and_titled_by_its_heading(tmp_path):
     body = ("# Josephus’ Darstellung des Pinhas\n\n[p. 1]\n\nDer Text ist auf Deutsch, und die "
             "Sätze sind es auch, mit den Wörtern, die das Deutsche hat, und nicht die eines "

@@ -134,12 +134,18 @@ def _size(coll: Collection) -> int:
     return sum(1 for note in coll.notes if note.number > 0)
 
 
+# The shape a note number opens with, as footnotes._shape_kind counts it.
+SHAPE_KINDS = {")": 0, ".": 1, "": 2}
+
+
 @dataclass
 class NotesPart:
     collections: list[Collection]
     # What stays on each notes page: the text before the first note (the
     # part's own heading, a list of abbreviations) and the collection heads.
-    skeleton: dict[int, list[str]]
+    skeleton: dict[int, list[str]]
+    # The shape its notes' numbers open with: ")", "." or "" (bare).
+    shape: str = ""
 
 
 def _closed(text: str) -> bool:
@@ -275,7 +281,7 @@ def read_notes(stream: list[tuple[int, str]]) -> NotesPart:
             skeleton.setdefault(pos, []).append(s)
     flush_pending()
     close_note()
-    return NotesPart(collections, skeleton)
+    return NotesPart(collections, skeleton, shape)
 
 
 # A note of thanks over a contribution's notes, without a number: "My thanks

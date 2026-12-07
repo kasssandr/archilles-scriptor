@@ -27,6 +27,7 @@ from scriptor.reflow.footnotes import (
     PLACED_MARKER_RE,
     SUPERSCRIPT_DIGITS,
     NoteNo,
+    _shape_kind,
     added_after,
     continues,
     definition_numbers,
@@ -82,6 +83,10 @@ class Page:
     num: int                              # ordinal value of the label (-1 = none)
     body_lines: list[str]                 # raw body lines
     footnotes: dict[int, str] = field(default_factory=dict)  # number -> text
+    # The shapes the page's accepted notes open with at the foot, by
+    # footnotes._shape_kind ("1)", "1.", "1"): what notestyle.classify_form
+    # reads the volume's form from.
+    note_forms: Counter = field(default_factory=Counter)
     mode: str = "main"                    # frontmatter | toc | main | entries-* | raw
     # The region this page belongs to (PREPARED_FORMAT_SPEC §4.4), set by
     # reflow/regions.py. ``mode`` says how the page is set, ``region`` says
@@ -268,7 +273,8 @@ def parse_page(
     # number the count did not take ("1) Wahl und Krönung …", an enumeration
     # inside the note continued from the page before). They go back behind the
     # text they were cut from -- dropped, Kern's p. 141 lost seventeen lines.
-    footnotes, stray = _assemble_footnotes(fn_lines, shape, last_note, last_read)
+    forms: Counter = Counter()
+    footnotes, stray = _assemble_footnotes(fn_lines, shape, last_note, last_read, forms)
     body_lines = body_lines + stray
 
     # The size-verified block from the page geometry. Lines above its first
@@ -278,7 +284,7 @@ def parse_page(
     if fn_block:
         block = [ln.translate(SUPERSCRIPT_DIGITS).rstrip() for ln in fn_block]
         block_notes, leading = _assemble_footnotes(block, definition_start, last_note,
-                                                   last_read)
+                                                   last_read, forms)
         footnotes.update(block_notes)
 
         # An asterisk note: a line of the leading run opens with "*", and the
@@ -319,6 +325,7 @@ def parse_page(
         num=page_num,
         body_lines=body_lines,
         footnotes=footnotes,
+        note_forms=forms,
         label_top=label_top,
         label_bottom=label_bottom,
         fn_continuation=fn_continuation,
@@ -328,7 +335,7 @@ def parse_page(
 
 def _assemble_footnotes(
     fn_lines: list[str], matcher, last: int | None = None,
-    last_read: int | None = None,
+    last_read: int | None = None, forms: Counter | None = None,
 ) -> tuple[dict[int, str], list[str]]:
     """Join multi-line definitions, dehyphenated. Returns (notes, leading) —
     ``leading`` being the lines before the first definition start.
@@ -352,6 +359,8 @@ def _assemble_footnotes(
     leading: list[str] = []
     entries: list[tuple[int, list[str]]] = []
     starts = dict(note_starts(fn_lines, last, matcher, last_read))
+    if forms is not None:
+        forms.update(_shape_kind(fn_lines[i].replace(CONTINUES, "")) for i in starts)
 
     for i, ln in enumerate(fn_lines):
         # A line the block's geometry said continues a note (CONTINUES) was
@@ -1961,7 +1970,8 @@ def render_book(
         first_def = re.search(r"^\[\^\d+\]:", result, re.MULTILINE)
         body = result[:first_def.start()] if first_def else result
         style = notestyle.describe(notestyle.measure(body, hanging))
-        result = (render_metadata_block(chunking_strategy, pagination, line, style)
+        form = notestyle.describe_form(sum((p.note_forms for p in pages), Counter()))
+        result = (render_metadata_block(chunking_strategy, pagination, line, style, form)
                   + "\n\n" + result)
     return result + "\n", audit
 
@@ -2806,6 +2816,10 @@ def _regions_and_notes(pages: list, fn_blocks: list, page_headers: list, cleaned
         part = endnotes_mod.read_notes(stream)
         endnotes_mod.lift_unnumbered(part)
         if part.collections:
+            # The notes' shape counts towards the volume's form, on the page
+            # the part opens on.
+            pages[first].note_forms[endnotes_mod.SHAPE_KINDS[part.shape]] += sum(
+                1 for c in part.collections for n in c.notes if n.number > 0)
             if notes_at:
                 endnotes_mod.apply_skeleton(pages, notes_at, part)
             endnotes_mod.apply_inline(pages, inline, part, lines_of)

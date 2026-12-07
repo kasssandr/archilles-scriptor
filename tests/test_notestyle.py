@@ -118,3 +118,32 @@ def test_every_language_of_the_catalogue_has_a_norm_or_none_attested():
         f"outside the catalogue: {sorted(set(ns.NORMS) - set(SUPPORTED_LANGUAGES))}")
     for lang, norm in ns.NORMS.items():
         assert norm is NOT_ATTESTED or norm in ns._ALLOWS, f"{lang}: {norm!r}"
+
+
+# --- the form of the number -------------------------------------------------
+
+@pytest.mark.parametrize("shapes,form", [
+    ({ns.BRACKET: 40, ns.BARE: 2}, "parenthesis"),
+    ({ns.PERIOD: 30, ns.BARE: 10, ns.BRACKET: 1}, "superscript"),
+    ({ns.BRACKET: 20, ns.BARE: 20}, None),     # mixed: none named
+    ({ns.BRACKET: 5}, None),                    # too few to tell
+])
+def test_the_form_is_measured_from_the_shapes_at_the_foot(shapes, form):
+    assert ns.classify_form(shapes) == form
+
+
+def test_the_form_is_declared_resolved_and_printed():
+    line = ns.describe_form({ns.BRACKET: 40, ns.BARE: 2})
+    assert line == 'parenthesis (40 of 42 notes numbered "1)")'
+    assert ns.declared_form({"note_form": line}) == "parenthesis"
+    assert ns.declared_form({}) is None
+    assert ns.resolve_form("auto", "parenthesis") == "parenthesis"
+    assert ns.resolve_form("auto", None) == "superscript"
+    assert ns.resolve_form("superscript", "parenthesis") == "superscript"
+    with pytest.raises(ValueError):
+        ns.resolve_form("symbols", None)
+    assert ns.printed_form("5", "parenthesis") == "5)"
+    assert ns.printed_form("5", "superscript") == "5"
+    assert ns.report_form({"original": "parenthesis", "set": "superscript"}) == [
+        "Note numbers printed ¹ (the original prints ¹))"]
+    assert ns.report_form({"original": None, "set": "superscript"}) == []

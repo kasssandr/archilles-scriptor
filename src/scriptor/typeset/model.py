@@ -755,7 +755,8 @@ def _letter_additions(blocks: list[dict], lang: str) -> dict[str, str]:
 
 
 def document_model(master: str | Path, *, flow: bool = False, note_style: str = "auto",
-                   lang: str | None = None, added: str = "notes") -> dict:
+                   lang: str | None = None, added: str = "notes",
+                   note_form: str = "auto") -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
     With ``flow`` the blocks run on without the source's pages (``_flow``).
@@ -764,7 +765,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     is the language whose norm decides it. ``added`` says where translations
     added to the text go (``additions``): ``notes`` gives them a lettered
     series of their own, short phrases kept in the text; ``inline`` leaves
-    them all where the master has them.
+    them all where the master has them. ``note_form`` says how the numbers
+    are printed, raised or raised with a bracket (``notestyle.resolve_form``).
     """
     if added not in additions.MODES:
         raise ValueError(f"unknown mode {added!r} for additions (known: {', '.join(additions.MODES)})")
@@ -778,6 +780,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         metadata, known = read_metadata_block(text) or {}, None
     doc = parse_prepared(_definitions_to_end(text))
     original_style = notestyle.declared(metadata)
+    original_form = notestyle.declared_form(metadata)
+    set_form = notestyle.resolve_form(note_form, original_form)
     spoken = language(doc.body, metadata)
     stated = (metadata.get("language") or "").split("-")[0].lower()
     set_style = notestyle.resolve(note_style, original_style, lang or spoken,
@@ -850,6 +854,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         number = n.get("number") or str(fn.ident)
         if number == "0":
             number = "*"
+        number = notestyle.printed_form(number, set_form)
         notes[str(fn.ident)] = {"printed": number,
                                 "end": fn.ident in placed,
                                 "back": fn.ident in anchored,
@@ -865,6 +870,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             "master": master.name,
             "flow": flow,
             "note_style": {"original": original_style, "set": set_style},
+            "note_form": {"original": original_form, "set": set_form},
             "additions": len(added_notes),
             "short_title": running_head(title),
             # The left-hand head: the volume's title, or for an essay -- a text

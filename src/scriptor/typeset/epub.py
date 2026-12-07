@@ -83,6 +83,7 @@ class EpubReport:
     images: int = 0
     missing_images: list[str] = field(default_factory=list)
     note_style: dict | None = None
+    note_form: dict | None = None
 
     def text(self) -> str:
         lines = [f"Written: {self.out}",
@@ -90,9 +91,9 @@ class EpubReport:
                  f"{self.notes} notes as pop-ups, {self.images} images"]
         if self.missing_images:
             lines.append("Images not found (left out): " + ", ".join(self.missing_images))
-        from scriptor.notestyle import report
+        from scriptor.notestyle import report, report_form
 
-        return "\n".join(lines + report(self.note_style))
+        return "\n".join(lines + report(self.note_style) + report_form(self.note_form))
 
 
 def _e(s: str) -> str:
@@ -319,7 +320,7 @@ def _provenance(model: dict, lang: str) -> str:
 
 def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
                cover: str | Path | None = None, note_style: str = "auto",
-               added: str = "notes") -> EpubReport:
+               added: str = "notes", note_form: str = "auto") -> EpubReport:
     """Write ``master`` as an EPUB 3 at ``out`` (see module doc).
 
     ``cover``, an image such as a library's cover.jpg, becomes the book's
@@ -327,7 +328,8 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     """
     master, out = Path(master), Path(out)
     cover = Path(cover) if cover and Path(cover).is_file() else None
-    model = document_model(master, flow=True, note_style=note_style, lang=lang, added=added)
+    model = document_model(master, flow=True, note_style=note_style, lang=lang, added=added,
+                           note_form=note_form)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "de").split("-")[0]
     words = LABELS.get(lang, LABELS["en"])
@@ -448,11 +450,13 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     return EpubReport(out=out, chapters=len(chapters), pages=len(w.pages),
                       notes=len(w.cited), images=len(w.images),
                       missing_images=model["missing_images"],
-                      note_style=model["meta"].get("note_style"))
+                      note_style=model["meta"].get("note_style"),
+                      note_form=model["meta"].get("note_form"))
 
 
 def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto",
-         added: str = "notes") -> int:
+         added: str = "notes", note_form: str = "auto") -> int:
     out = out or Path.cwd() / f"{src.stem}.epub"
-    print(write_epub(src, out, lang=lang, note_style=note_style, added=added).text())
+    print(write_epub(src, out, lang=lang, note_style=note_style, added=added,
+                     note_form=note_form).text())
     return 0
