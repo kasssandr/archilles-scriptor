@@ -131,6 +131,10 @@ def test_the_printed_number_comes_from_the_notes_sidecar_and_note_0_is_a_star(tm
     m = document_model(_master(tmp_path, body, notes={1: 195}))
     assert m["notes"]["1"]["printed"] == "195"
     assert m["notes"]["0"]["printed"] == "*"
+    # the printed 0 decides, not the id: a contribution's note of thanks
+    body = "Titel und Text [^7].\n\n[^7]: Dank.\n"
+    m = document_model(_master(tmp_path, body, notes={7: 0}))
+    assert m["notes"]["7"]["printed"] == "*"
 
 
 def test_a_translation_is_hyphenated_in_its_own_language_and_titled_by_its_heading(tmp_path):

@@ -129,6 +129,11 @@ class Collection:
     notes: list[EndNote] = field(default_factory=list)
 
 
+def _size(coll: Collection) -> int:
+    """The numbered notes of a collection: what its markers count to."""
+    return sum(1 for note in coll.notes if note.number > 0)
+
+
 @dataclass
 class NotesPart:
     collections: list[Collection]
@@ -273,6 +278,50 @@ def read_notes(stream: list[tuple[int, str]]) -> NotesPart:
     return NotesPart(collections, skeleton)
 
 
+# A note of thanks over a contribution's notes, without a number: "My thanks
+# to …" between "NOTES" and note 1 (Fides: six of thirteen contributions). It
+# is the contribution's note, printed with an asterisk where the title takes
+# none, and becomes note 0, as the asterisk note of the footnote path does.
+_SENTENCE_CLOSED = re.compile(r"[.!?][\"'»«“”‘’)\]]*$")
+_UNNUMBERED_MIN = 20
+
+
+def lift_unnumbered(part: NotesPart) -> None:
+    """The prose between a part's notes head and its note 1 as note 0.
+
+    Only where the part is one contribution's notes: a single collection with
+    no head over it. A part of many collections keeps what stands before its
+    first note -- Meisel's "Abkürzungen: TE = …" -- and so does a part whose
+    lines there close no sentence or name a region.
+    """
+    if len(part.collections) != 1 or part.collections[0].title is not None:
+        return
+    coll = part.collections[0]
+    if not coll.notes or coll.notes[0].number != 1:
+        return
+    first = coll.notes[0].page
+    taken: list[tuple[int, int]] = []
+    for pos in sorted(p for p in part.skeleton if p <= first):
+        lines = part.skeleton[pos]
+        for k, line in enumerate(lines):
+            s = read_mark(line)[0].strip()
+            if not s:
+                continue
+            if region_of_heading(s) == "notes":
+                taken = []          # only what follows the last head
+            else:
+                taken.append((pos, k))
+    if not taken:
+        return
+    text = _join([read_mark(part.skeleton[pos][k])[0].strip() for pos, k in taken])
+    if (len(text) < _UNNUMBERED_MIN or not _SENTENCE_CLOSED.search(text)
+            or region_of_heading(text) is not None):
+        return
+    for pos, k in sorted(taken, reverse=True):
+        del part.skeleton[pos][k]
+    coll.notes.insert(0, EndNote(0, text, taken[0][0]))
+
+
 @dataclass
 class Bound:
     """What ``bind`` did: per collection, (title, notes, found, hanging)."""
@@ -338,7 +387,7 @@ def _walk(collections: list[Collection], candidates) -> dict[tuple[int, int], tu
         if c >= len(collections):
             break
         n = cand[4]
-        size = len(collections[c].notes)
+        size = _size(collections[c])
         # A number past the one expected stands for lost markers only where
         # the count goes on from it: on bare text a stray "5" before the
         # chapter opens took Van der Toorn's ninth collection for one that had
@@ -360,7 +409,7 @@ def _walk(collections: list[Collection], candidates) -> dict[tuple[int, int], tu
             c += 1
             found[(c, 1)] = cand
             expected = 2
-            if expected > len(collections[c].notes):
+            if expected > _size(collections[c]):
                 c, expected = c + 1, 1
     return found
 
@@ -424,10 +473,15 @@ def bind(pages, part: NotesPart, scope: list[int]) -> Bound:
         for note in coll.notes:
             if note.number in placed:
                 pos = found[(c, note.number)][0]
+            elif note.number == 0:
+                # The unnumbered note belongs to the contribution: on the page
+                # of its title, the last heading before the first marker.
+                pos = _title_page(pages, scope, found[(c, placed[0])][0])
             else:
                 later = [n for n in placed if n > note.number]
                 pos = found[(c, later[0] if later else placed[-1])][0]
-                hanging += 1
+                # The unnumbered note has no marker to lose.
+                hanging += note.number > 0
             page = pages[pos]
             if page.footnotes.get(note.number, "").strip():
                 # The page already defines this number -- its own footnote, or
@@ -449,10 +503,21 @@ def bind(pages, part: NotesPart, scope: list[int]) -> Bound:
     return bound
 
 
+def _title_page(pages, scope: list[int], first: int) -> int:
+    """The last page of ``scope`` up to ``first`` that sets a heading; else
+    ``first``."""
+    for pos in reversed([p for p in scope if p <= first]):
+        if any((read_mark(line)[2] or 0) > 0 or read_mark(line)[1]
+               for line in pages[pos].body_lines):
+            return pos
+    return first
+
+
 def _keep_in_part(pages, note: EndNote) -> None:
     """A note no marker claims stays on its page of the notes part, as the
     line it was printed as."""
-    pages[note.page].body_lines.append(f"{note.number} {note.text}")
+    pages[note.page].body_lines.append(f"{note.number} {note.text}" if note.number
+                                       else note.text)
 
 
 # A notes part that opens in the middle of a page: a collected volume sets
@@ -616,10 +681,16 @@ def apply_inline(pages, part_lines: dict[int, tuple[int, int | None]], part: Not
         page = pages[pos]
         lines = lines_of(pos)
         body = len(page.body_lines)
-        # The head stands as a line of its own: what follows it on the page --
-        # a note of thanks without a number -- is not its continuation.
-        kept = [x for line in part.skeleton.get(pos, [])
-                for x in ([line, ""] if _notes_head(line) else [line])]
+        # A head under which nothing is left goes with its notes; one that
+        # still heads something -- a note of thanks too tangled to lift --
+        # stands as a line of its own, not as the start of what follows.
+        skeleton = list(part.skeleton.get(pos, []))
+        kept: list[str] = []
+        for k, line in enumerate(skeleton):
+            if not _notes_head(line):
+                kept.append(line)
+            elif any(_text(x) and not _notes_head(x) for x in skeleton[k + 1:]):
+                kept += [line, ""]
         page.body_lines = (lines[:start] + kept
                            + (lines[end:] if end is not None else []))
         if len(lines) > body and (end is None or end > body):
