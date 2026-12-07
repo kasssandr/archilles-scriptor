@@ -84,7 +84,10 @@ def test_an_opening_quote_does_not_take_the_anchor_along():
     ("after", "fr", "before"),
     ("before", "de", None),        # German allows both; which is which, only content says
     ("after", "de", None),
-    ("before", "nl", None),        # no norm known: the original's stays
+    ("before", "nl", None),        # Dutch allows both, as German does
+    ("before", "pt", "after"),
+    ("before", "la", None),        # Latin has no norm: the original's stays
+    ("before", "tr", None),        # a language outside the catalogue: likewise
     ("german", "ru", "before"),
     ("after", "es", None),         # Spanish and Italian allow both
     ("before", "it", None),
@@ -106,3 +109,12 @@ def test_asked_for_it_is_set():
     assert ns.resolve("original", "german", "en", translation=True) is None
     with pytest.raises(ValueError):
         ns.resolve("sideways", None, "en", translation=False)
+
+
+def test_every_language_of_the_catalogue_has_a_norm_or_none_attested():
+    from scriptor.languages import NOT_ATTESTED, SUPPORTED_LANGUAGES
+    assert set(ns.NORMS) == set(SUPPORTED_LANGUAGES), (
+        f"missing: {sorted(set(SUPPORTED_LANGUAGES) - set(ns.NORMS))}, "
+        f"outside the catalogue: {sorted(set(ns.NORMS) - set(SUPPORTED_LANGUAGES))}")
+    for lang, norm in ns.NORMS.items():
+        assert norm is NOT_ATTESTED or norm in ns._ALLOWS, f"{lang}: {norm!r}"
