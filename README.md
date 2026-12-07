@@ -314,6 +314,34 @@ Everything else is highlighted in the document and listed in
 searchable snippet of the text, because Word will not show you a paragraph
 number. Running it twice changes nothing the second time.
 
+## Setting a master as PDF, EPUB or Word
+
+```bash
+scriptor typeset book.md                          # PDF, page for page
+scriptor typeset book.md --flow --marks margin    # PDF that runs on
+scriptor typeset book.de.md --profile synopse --original book.pdf --overrun extra
+scriptor epub book.md                             # EPUB 3
+scriptor docx book.md                             # Word
+```
+
+Every setting keeps what a scholar cites by: the printed page of the source
+and the printed number of a note. `typeset` sets each page of the source on a
+page of its own (`reference`), on two pages for a tablet held sideways
+(`tablet`), or beside the original (`synopse`). There a page that needs more
+room than the original's either runs as long as it needs (`--overrun
+extended`) or keeps the original's size and runs on to an extra page, beside
+which the original's page stands again (`--overrun extra`). With `--flow` the
+text runs on and the source's page numbers stand in the text or the margin.
+The EPUB flows too and knows the source's pages in its page list. The Word
+document is for further work: its notes are real footnotes, which Word counts
+itself where the source counts on, in a section of their own where the source
+begins again from 1; the source's pages are bookmarks.
+
+Enrichments, the translations, corrigenda and addenda a later hand adds in
+brackets with a label (spec §4.9), are a series of lettered notes in the study
+version (`--enrichments notes`, the default), stay in the text (`inline`), or
+are left out, which gives the reading version (`none`).
+
 ## The bundle
 
 A run's files, kept together in one folder, are a *bundle*
@@ -425,6 +453,13 @@ src/scriptor/
   docx/
     document.py         # minimal OOXML layer over lxml
     footnotes.py        # binding logic
+  typeset/
+    model.py            # the master as blocks, runs and notes, for every setting
+    additions.py        # enrichments: found, lettered, short ones kept in the text
+    colophon.py         # what a setting says about itself, in German or English
+    template.typ        # the Typst template of the PDF settings
+    epub.py             # EPUB 3
+    docx.py             # Word
 skills/pdf-text-reflow/ # the reflow rules as a Claude skill
 tests/fixtures/         # golden files
 ```
