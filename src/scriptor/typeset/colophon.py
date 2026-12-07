@@ -1,7 +1,8 @@
 """The colophon: what a setting says about itself, on the verso of its title
-page in a PDF or a Word document and in the imprint of an EPUB. Where it
-comes from, how its pages stand to the original's, and what became of the
-enrichments (``typeset.additions``).
+page in a PDF or a Word document and in the imprint of an EPUB. How the
+original is cited (``citation``), where the setting comes from, how its
+pages stand to the original's, and what became of the enrichments
+(``typeset.additions``).
 
 It is written in the language of the volume: German for a German text,
 English for every other, so that a reader finds it in the language of the
@@ -9,6 +10,7 @@ book.
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from scriptor.typeset import additions
@@ -38,6 +40,49 @@ _PAGES = {
 def language(lang: str | None) -> str:
     """The language a colophon is written in: ``de`` or ``en``."""
     return "de" if (lang or "").split("-")[0].lower() == "de" else "en"
+
+
+# What a title may carry behind it to say which version of the text a file
+# is; the original was printed without it.
+_VERSION_SUFFIX = re.compile(
+    r"\s*\((?:Studienfassung|Lesefassung|Studienausgabe|Leseausgabe|mit Übersetzungen|"
+    r"study version|reading version|with translations)\)\s*$", re.I)
+_YEAR = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
+
+
+def citation(original: dict | None, lang: str | None) -> str:
+    """The original as it is cited, from the master's metadata: author, title,
+    and the journal it appeared in or the publisher that printed it, with
+    place, year and DOI where they are given. German in the manner of the
+    German humanities ("Autor, Titel, in: Zeitschrift 50 (1915), 395–415"),
+    English in Chicago's ("Author, “Title,” Journal 50 (1915)"). '' without a
+    title: a citation without one would cite nothing."""
+    o = original or {}
+    title = _VERSION_SUFFIX.sub("", o.get("title") or "").strip().rstrip(".")
+    if not title:
+        return ""
+    de = language(lang) == "de"
+    names = [n.strip().rstrip(".") for n in o.get("authors") or [] if n.strip()]
+    author = ("/".join(names) if de else
+              " and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + ", and " + names[-1])
+    journal = (o.get("journal") or "").strip().rstrip(".")
+    publisher = (o.get("publisher") or "").strip().rstrip(".")
+    place = (o.get("place") or "").strip()
+    found = _YEAR.search(o.get("year") or o.get("published") or o.get("date") or "")
+    year = found.group(1) if found else ""
+    if journal:
+        when = f" ({year})" if year and year not in journal else ""
+        cited = (f"{title}, in: {journal}{when}" if de else f"“{title},” {journal}{when}")
+    else:
+        where = ": ".join(x for x in (place, publisher) if x)
+        if year and year not in where:
+            where = f"{where} {year}".strip() if de else ", ".join(x for x in (where, year) if x)
+        cited = (f"{title}, {where}" if de and where else
+                 f"{title} ({where})" if where else title)
+    doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", (o.get("doi") or "").strip(), flags=re.I)
+    if doi:
+        cited += f", https://doi.org/{doi}"
+    return "Original: " + (f"{author}, " if author else "") + cited + "."
 
 
 def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:

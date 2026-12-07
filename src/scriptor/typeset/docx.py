@@ -513,6 +513,8 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
     w.page_break()
     for p in model.get("imprint", []):
         w.para(w.runs(p), "Imprint")
+    if cited := colophon.citation(meta.get("original"), lang):
+        w.para(f"<w:r>{_t(cited)}</w:r>", "Colophon")
     w.para(f"<w:r>{_t(colophon.docx(model, lang))}</w:r>", "Colophon")
     w.page_break()
     rest = [b for b in blocks if b["t"] != "titleimage"]

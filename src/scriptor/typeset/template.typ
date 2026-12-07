@@ -166,6 +166,7 @@
   set text(size: 0.8em)
   set par(first-line-indent: 0pt)
   for p in doc.imprint { par(runs(p)) }
+  if doc.at("citation", default: "") != "" { par(doc.citation) }
   par(doc.provenance)
 }
 

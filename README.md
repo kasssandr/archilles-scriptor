@@ -342,6 +342,13 @@ brackets with a label (spec §4.9), are a series of lettered notes in the study
 version (`--enrichments notes`, the default), stay in the text (`inline`), or
 are left out, which gives the reading version (`none`).
 
+On the back of the title page every setting keeps the original's imprint line
+by line, cites the original in the volume's language, and says how it was set:
+German in the manner of the German humanities, every other language in
+Chicago's. The citation comes from the master's header: `title`, `author`,
+`journal` or `publisher`, and where given `place`, `year` (or `published`) and
+`doi`.
+
 ## The bundle
 
 A run's files, kept together in one folder, are a *bundle*

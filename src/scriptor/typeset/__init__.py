@@ -375,6 +375,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
         prof.update(auto_height=False, width=width, height=height, min_size=extra["min_size"])
     if lang:
         model["meta"]["lang"] = lang
+    model["citation"] = colophon.citation(model["meta"].get("original"), model["meta"].get("lang"))
     model["provenance"] = colophon.pdf(model, overrun if profile == "synopse" else profile, marks)
 
     tried: list[tuple[float, float]] = []
