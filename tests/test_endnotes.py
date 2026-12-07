@@ -134,7 +134,7 @@ def test_notes_no_marker_claims_stay_in_the_notes_part():
     bound = bind(pages, part, [])
     assert (bound.form, bound.found, bound.unbound) == ("none", 0, 2)
     assert [read_mark(s)[0] for s in pages[1].body_lines] == [
-        "Notes", "1 Friedman.", "2 Niditch."]
+        "Notes", "", "1 Friedman.", "2 Niditch."]
     assert pages[0].footnotes == {}
 
 
@@ -213,3 +213,102 @@ def test_a_marker_before_a_colon_is_a_marker():
     bound = bind(pages, part, [0])
     assert bound.found == 2
     assert pages[0].footnotes == {1: "Eins.", 2: "Zwei."}
+
+
+# --- notes parts that open in the middle of a page ----------------------------
+# A collected volume sets each contribution's notes under its last paragraph:
+# "Notes", the notes, then "References" (Geertz, Origins of Religion;
+# Augoustakis, Fides in Flavian Literature).
+
+def _main(pages):
+    for p in pages:
+        p.mode, p.region = "main", "main"
+    return pages
+
+
+def _lines_of(pages):
+    from scriptor.reflow.endnotes import page_lines
+    return lambda pos: page_lines(pages[pos], None)
+
+
+def test_a_head_under_the_text_opens_a_part_that_runs_to_the_next_region():
+    from scriptor.reflow.endnotes import apply_inline, inline_parts
+    pages = _main(_pages(
+        ["The gods arose.1 And then", "the rituals.2 The end.", "Notes",
+         "1. Guthrie (1980).", "2. See Jensen (2002) and", "Geertz (2008a).",
+         "References", "Guthrie, S. 1980. A Cognitive Theory."]))
+    parts = inline_parts(pages, set(), _lines_of(pages))
+    assert parts == [{0: (2, 6)}]
+    stream = [(0, ln) for ln in pages[0].body_lines[2:6]]
+    part = read_notes(stream)
+    apply_inline(pages, parts[0], part, _lines_of(pages))
+    bound = bind(pages, part, [0])
+    assert (bound.found, bound.hanging) == (2, 0)
+    body = [read_mark(s)[0] for s in pages[0].body_lines]
+    assert body[:2] == ["The gods arose. [1] And then", "the rituals. [2] The end."]
+    assert body[2:] == ["Notes", "", "References", "Guthrie, S. 1980. A Cognitive Theory."]
+    assert part.collections[0].notes[1].text == "See Jensen (2002) and Geertz (2008a)."
+
+
+def test_the_part_runs_on_to_a_page_that_opens_the_note_expected():
+    # Fides p. 38: note 7 runs on for some lines before "8 It is worth …".
+    from scriptor.reflow.endnotes import inline_parts
+    pages = _main(_pages(
+        ["Text.", "Notes", "1 One.", "2 Two, which runs"],
+        ["on over the page.", "3 Three.", "References", "A. 2001."],
+        ["# Next Chapter", "3 Grounds of faith are many."]))
+    assert inline_parts(pages, set(), _lines_of(pages)) == [{0: (1, None), 1: (0, 2)}]
+
+
+def test_no_part_without_its_first_note_or_on_a_page_already_taken():
+    from scriptor.reflow.endnotes import inline_parts
+    pages = _main(_pages(["We take notes", "Notes", "are kept in a book."],
+                         ["Notes", "1 One."]))
+    assert inline_parts(pages, {1}, _lines_of(pages)) == []
+    # the singular counts here, where note 1 follows
+    pages = _main(_pages(["Text.", "Note", "1. Hames (2000) found it."]))
+    assert inline_parts(pages, set(), _lines_of(pages)) == [{0: (1, None)}]
+
+
+def test_the_part_reaches_into_the_small_type_cut_below():
+    # Fides p. 104: the head and the notes went into the block cut by type size.
+    from scriptor.reflow.endnotes import apply_inline, inline_parts, page_lines
+    pages = _main(_pages(["most faithful of epics."]))
+    pages[0].footnotes = {72: "bogus"}
+    block = ["NOTES", "Many thanks to the editors.", " 1 See Zissos.", " 2 Ibid."]
+    lines_of = lambda pos: page_lines(pages[pos], block)
+    parts = inline_parts(pages, set(), lines_of)
+    assert parts == [{0: (1, None)}]
+    part = read_notes([(0, ln) for ln in lines_of(0)[1:]])
+    apply_inline(pages, parts[0], part, lines_of)
+    assert pages[0].footnotes == {}
+    assert pages[0].body_lines == ["most faithful of epics.", "NOTES", "",
+                                   "Many thanks to the editors."]
+
+
+def test_a_number_the_text_layer_split_is_joined_where_the_count_expects_it():
+    part = read_notes(_stream(1, *[f"{n} Note {n}." for n in range(1, 10)],
+                              "1 0 Boyle 2008: 1 67.", "1 1  On the riot, see",
+                              "1 982: 38–52.", "1 2 See Lucan."))
+    assert _shape(part) == [(None, list(range(1, 13)))]
+    assert part.collections[0].notes[10].text == "On the riot, see 1 982: 38–52."
+
+
+def test_a_split_marker_and_a_colon_before_a_quotation_are_found():
+    pages = _pages(["One.1 Two.2 Three.3 Four.4 Five.5 Six.6 Seven.7 Eight.8",
+                    "Nine.9 the tyrant1 0 and Thessander:1 1 nec quantum.",
+                    "See Joh 12:9."], ["notes"])
+    part = read_notes(_stream(1, *[f"{n} Note {n}." for n in range(1, 12)]))
+    apply_skeleton(pages, [1], part)
+    assert bind(pages, part, [0]).found == 11
+    assert "tyrant [10] and Thessander: [11] nec" in pages[0].body_lines[1]
+    assert pages[0].body_lines[2] == "See Joh 12:9."
+
+
+def test_a_collection_whose_first_marker_is_lost_begins_at_its_second():
+    # Fides: "contexts.” 1 His" sets the 1 apart, where no glued marker is read.
+    pages = _pages(["outside familial contexts.” 1 His pairing.2 Then.3 And.4"], ["notes"])
+    part = read_notes(_stream(1, "1 Pomeroy.", "2 Text.", "3 Passage.", "4 More."))
+    apply_skeleton(pages, [1], part)
+    bound = bind(pages, part, [0])
+    assert (bound.found, bound.hanging) == (3, 1)
