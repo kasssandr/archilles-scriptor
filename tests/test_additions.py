@@ -239,3 +239,37 @@ def test_the_colophon_cites_the_original():
                                        "Religions 17 (2026), https://doi.org/10.3390/rel17091092.")
     assert citation(article, "de").startswith("Original: A. Bauer/B. Cohn/C. Dorn, On Angels, in: ")
     assert citation({"authors": ["Anon"]}, "de") == ""
+
+
+def test_a_translation_cites_the_original_by_its_own_title(tmp_path):
+    from scriptor.typeset.colophon import citation
+    from scriptor.typeset.model import document_model
+
+    md = tmp_path / "t.md"
+    md.write_text('---\ntitle: "Die Nobilität"\noriginal_title: "The Nobility"\nauthor: "A. Author"\n'
+                  'year: "1969"\nlanguage: de\n---\n\n# Die Nobilität\n\nDer Text des Bandes, '
+                  'wie ihn die Übersetzung bietet, in einem Satz.\n', encoding="utf-8")
+    meta = document_model(md)["meta"]
+    assert meta["title"] == "Die Nobilität"
+    assert citation(meta["original"], meta["lang"]) == "Original: A. Author, The Nobility, 1969."
+    md.write_text(md.read_text(encoding="utf-8").replace(
+        "language: de\n", 'language: de\noriginal_language: en\ntranslated_with: "Translatio, m-1"\n'),
+        encoding="utf-8")
+    meta = document_model(md)["meta"]
+    assert citation(meta["original"], meta["lang"]) == (
+        "Original: A. Author, The Nobility, 1969. Übersetzung aus dem Englischen, KI-gestützt (Translatio, m-1).")
+
+
+def test_the_colophon_says_a_translation_is_one():
+    from scriptor.typeset.colophon import citation, translation
+
+    o = {"authors": ["Idan Breier"], "title": "If You Are Not the King", "journal": "Religions 10 (2019)",
+         "language": "en", "translated_with": "Translatio, gemini-3.8-flash"}
+    assert citation(o, "de") == ("Original: Idan Breier, If You Are Not the King, in: Religions 10 (2019). "
+                                 "Übersetzung aus dem Englischen, KI-gestützt (Translatio, gemini-3.8-flash).")
+    assert translation(o, "en") == "Translated from English, with the help of AI (Translatio, gemini-3.8-flash)."
+    assert translation({"language": "grc", "translator": "A. Person"}, "de") == \
+        "Übersetzung aus dem Altgriechischen von A. Person."
+    assert translation({"language": "xal"}, "fr") == "Translated from xal."
+    assert translation({"language": "de"}, "de-AT") == ""           # not a translation
+    assert citation({"language": "la", "translated_with": "X"}, "de") == "Übersetzung aus dem Lateinischen, KI-gestützt (X)."

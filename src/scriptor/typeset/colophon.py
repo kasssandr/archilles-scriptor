@@ -50,17 +50,66 @@ _VERSION_SUFFIX = re.compile(
 _YEAR = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
 
 
+# The language a text was translated from, as the colophon names it: German
+# after "aus dem", English after "from".
+_LANGUAGES = {
+    "en": ("Englischen", "English"), "de": ("Deutschen", "German"), "fr": ("Französischen", "French"),
+    "it": ("Italienischen", "Italian"), "es": ("Spanischen", "Spanish"),
+    "pt": ("Portugiesischen", "Portuguese"), "nl": ("Niederländischen", "Dutch"),
+    "la": ("Lateinischen", "Latin"), "grc": ("Altgriechischen", "Ancient Greek"),
+    "el": ("Griechischen", "Greek"), "he": ("Hebräischen", "Hebrew"), "hbo": ("Hebräischen", "Hebrew"),
+    "arc": ("Aramäischen", "Aramaic"), "syr": ("Syrischen", "Syriac"), "ar": ("Arabischen", "Arabic"),
+    "cop": ("Koptischen", "Coptic"), "hy": ("Armenischen", "Armenian"), "ka": ("Georgischen", "Georgian"),
+    "fa": ("Persischen", "Persian"), "sa": ("Sanskrit", "Sanskrit"), "ru": ("Russischen", "Russian"),
+    "uk": ("Ukrainischen", "Ukrainian"), "pl": ("Polnischen", "Polish"), "cs": ("Tschechischen", "Czech"),
+    "hu": ("Ungarischen", "Hungarian"), "ro": ("Rumänischen", "Romanian"), "sv": ("Schwedischen", "Swedish"),
+    "da": ("Dänischen", "Danish"), "no": ("Norwegischen", "Norwegian"), "nb": ("Norwegischen", "Norwegian"),
+    "fi": ("Finnischen", "Finnish"), "tr": ("Türkischen", "Turkish"), "ja": ("Japanischen", "Japanese"),
+    "zh": ("Chinesischen", "Chinese"),
+}
+
+
+def translation(original: dict | None, lang: str | None) -> str:
+    """That the text is a translation, from which language, by whom and with
+    what: from the header's ``original_language``, ``translator`` (a person)
+    and ``translated_with`` (a tool or model; its presence says the
+    translation was made with the help of AI). '' for a text in the
+    language it was written in."""
+    o = original or {}
+    source = (o.get("language") or "").strip().lower()
+    volume = (lang or "").split("-")[0].lower()
+    person = (o.get("translator") or "").strip()
+    tool = (o.get("translated_with") or "").strip()
+    if not person and not tool and (not source or source.split("-")[0] == volume):
+        return ""
+    de = language(lang) == "de"
+    name = _LANGUAGES.get(source) or _LANGUAGES.get(source.split("-")[0])
+    if de:
+        words = ["Übersetzung"]
+        if source:
+            words.append(f"aus dem {name[0]}" if name else f"aus der Sprache „{source}“")
+        sentence = " ".join(words) + (f" von {person}" if person else "")
+        sentence += f", KI-gestützt ({tool})" if tool else ""
+        return sentence + "."
+    sentence = "Translated" + (f" from {name[1] if name else source}" if source else "")
+    sentence += f" by {person}" if person else ""
+    sentence += f", with the help of AI ({tool})" if tool else ""
+    return sentence + "."
+
+
 def citation(original: dict | None, lang: str | None) -> str:
     """The original as it is cited, from the master's metadata: author, title,
     and the journal it appeared in or the publisher that printed it, with
     place, year and DOI where they are given. German in the manner of the
     German humanities ("Autor, Titel, in: Zeitschrift 50 (1915), 395–415"),
-    English in Chicago's ("Author, “Title,” Journal 50 (1915)"). '' without a
-    title: a citation without one would cite nothing."""
+    English in Chicago's ("Author, “Title,” Journal 50 (1915)"). Without a
+    title it cites nothing. A translation says so behind it
+    (``translation``)."""
     o = original or {}
     title = _VERSION_SUFFIX.sub("", o.get("title") or "").strip().rstrip(".")
+    translated = translation(o, lang)
     if not title:
-        return ""
+        return translated
     de = language(lang) == "de"
     names = [n.strip().rstrip(".") for n in o.get("authors") or [] if n.strip()]
     author = ("/".join(names) if de else
@@ -82,7 +131,8 @@ def citation(original: dict | None, lang: str | None) -> str:
     doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", (o.get("doi") or "").strip(), flags=re.I)
     if doi:
         cited += f", https://doi.org/{doi}"
-    return "Original: " + (f"{author}, " if author else "") + cited + "."
+    return ("Original: " + (f"{author}, " if author else "") + cited + "."
+            + (f" {translated}" if translated else ""))
 
 
 def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
