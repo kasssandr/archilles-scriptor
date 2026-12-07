@@ -327,8 +327,11 @@ differently in two respects — how their text is set, and what they are called.
 
 The **treatment** is a producer matter and needs no markup:
 
-- **Front matter** (title pages, imprint) is preserved line-faithfully, block
-  per page, behind its page marker.
+- **Front matter** (title pages, series page, imprint) is preserved
+  line-faithfully, block per page, behind its page marker. A consumer keeps
+  those lines: within the `front-matter` region a line break is a line break,
+  not a space between the words of running text, so that an imprint is set as
+  it was printed and not glued into one paragraph.
 - **Table of contents** is rendered as link lines targeting the page anchors
   (§4.2).
 - **Entry regions** (bibliography, index, abbreviation lists) are reflowed one
@@ -952,6 +955,9 @@ Additive: the field is optional, and the rule names a practice, not a change.
 While 0.7.0 is a draft it also gains the `enrichments` field (§4.1) and the
 enrichments of §4.9. Additive: the brackets were text before and remain text,
 and a consumer that knows neither reads the document exactly as before.
+It states, too, that a consumer keeps the lines of the front matter (§4.4),
+which the reference producer has always written line by line and its
+typesetter has always set so.
 
 Producers SHOULD state the spec version they target, in the document's
 `format_version` field (§4.1) and in tool `--version` output. Until version

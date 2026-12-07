@@ -215,3 +215,27 @@ def test_the_option_has_its_new_name_and_keeps_the_old():
     parser = build_parser()
     assert parser.parse_args(["epub", "x.md", "--enrichments", "none"]).additions == "none"
     assert parser.parse_args(["typeset", "x.md", "--additions", "inline"]).additions == "inline"
+
+
+def test_the_colophon_cites_the_original():
+    from scriptor.typeset.colophon import citation
+
+    gelzer = {"authors": ["Matthias Gelzer"], "title": "Die Nobilität der Kaiserzeit (Studienfassung)",
+              "journal": "Hermes 50 (1915), 395–415",
+              "publisher": "Sonderabdruck, Weidmannsche Buchhandlung, Berlin 1915"}
+    assert citation(gelzer, "de") == (
+        "Original: Matthias Gelzer, Die Nobilität der Kaiserzeit, in: Hermes 50 (1915), 395–415.")
+    assert citation(gelzer, "en") == (
+        "Original: Matthias Gelzer, “Die Nobilität der Kaiserzeit,” Hermes 50 (1915), 395–415.")
+    book = {"authors": ["Clifford Ando"], "title": "The Matter of the Gods",
+            "place": "Berkeley", "publisher": "University of California Press", "year": "2008"}
+    assert citation(book, "en") == (
+        "Original: Clifford Ando, The Matter of the Gods (Berkeley: University of California Press, 2008).")
+    assert citation(book, "de") == (
+        "Original: Clifford Ando, The Matter of the Gods, Berkeley: University of California Press 2008.")
+    article = {"authors": ["A. Bauer", "B. Cohn", "C. Dorn"], "title": "On Angels",
+               "journal": "Religions 17", "published": "2026-04-21", "doi": "doi: 10.3390/rel17091092"}
+    assert citation(article, "en") == ("Original: A. Bauer, B. Cohn, and C. Dorn, “On Angels,” "
+                                       "Religions 17 (2026), https://doi.org/10.3390/rel17091092.")
+    assert citation(article, "de").startswith("Original: A. Bauer/B. Cohn/C. Dorn, On Angels, in: ")
+    assert citation({"authors": ["Anon"]}, "de") == ""

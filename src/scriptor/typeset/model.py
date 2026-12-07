@@ -901,6 +901,11 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             "lang": lang,
             "format_version": metadata.get("format_version", ""),
             "master": master.name,
+            # The original as the colophon cites it (``colophon.citation``):
+            # the header's own title, not a translation's heading.
+            "original": {"authors": _authors(text, metadata), **{
+                k: metadata[k] for k in ("title", "journal", "publisher", "place", "year",
+                                         "published", "date", "doi") if metadata.get(k)}},
             "flow": flow,
             "note_style": {"original": original_style, "set": set_style},
             "note_form": {"original": original_form, "set": set_form},

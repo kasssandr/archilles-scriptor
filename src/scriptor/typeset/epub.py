@@ -337,7 +337,9 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     title_file = w.cur["file"]
     imprint = "".join(f"<p>{w.runs(p)}</p>" for p in model.get("imprint", []))
     w.open("front")
-    w.emit(f'<section class="imprint">{imprint}<p class="provenance">{_e(colophon.epub(model, lang))}</p></section>')
+    cited = colophon.citation(model["meta"].get("original"), lang)
+    cited = f'<p class="provenance">{_e(cited)}</p>' if cited else ""
+    w.emit(f'<section class="imprint">{imprint}{cited}<p class="provenance">{_e(colophon.epub(model, lang))}</p></section>')
     w.open("front")
     toc_file = w.cur["file"]
     toc_at = len(w.chapters) - 1

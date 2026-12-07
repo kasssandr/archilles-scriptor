@@ -717,6 +717,36 @@ def is_prose_page(
     return full / len(body) >= PROSE_FRACTION
 
 
+# What an imprint page prints: the rights, the printer, the catalogue record.
+# The strong signs name a book's imprint and seldom anything else; the weak
+# ones stand on an article's first page as well ("© 2019 by the authors").
+_IMPRINT_STRONG = re.compile(
+    r"\bISBN\b|Library of Congress|Cataloging-in-Publication|Cataloguing|"
+    r"Nationalbibliothek|Deutschen Bibliothek|CIP-Titelaufnahme|CIP-Einheitsaufnahme|"
+    r"Printed in\b|Gedruckt in\b|Imprimé en\b|Stampato in\b|Impreso en\b|"
+    r"all rights reserved|Alle Rechte vorbehalten|tous droits|tutti i diritti|"
+    r"derechos reservados", re.I)
+_IMPRINT_WEAK = re.compile(r"©|\bCopyright\b", re.I)
+
+
+def imprint_page(pages: list[Page], width: int, limit: int) -> int | None:
+    """Where the imprint stands among the first ``limit`` pages, if it does.
+
+    A page is the imprint when it carries two signs of one, one of them
+    strong, and does not read as running text; or three strong signs, since
+    a German imprint sets its catalogue record as a paragraph. A first page
+    of an article, with its copyright line beside the abstract, is running
+    text and has one strong sign at most ("All rights reserved")."""
+    for position, p in enumerate(pages[:limit]):
+        text = " ".join(p.body_lines)
+        strong = {m.group(0).lower() for m in _IMPRINT_STRONG.finditer(text)}
+        weak = {m.group(0).lower() for m in _IMPRINT_WEAK.finditer(text)}
+        if len(strong) >= 3 or (strong and len(strong) + len(weak) >= 2
+                                and not is_prose_page(p, width)):
+            return position
+    return None
+
+
 def assign_modes(pages: list[Page]) -> None:
     """Sets p.mode for every page to frontmatter, toc or main.
 
@@ -733,12 +763,20 @@ def assign_modes(pages: list[Page]) -> None:
     and this list never learned Dutch, Russian or Portuguese — De eerste
     minister's "Inhoud", a title its own outline confirms, matched nothing,
     and the volume lost its contents entirely.
+
+    Up to the imprint (``imprint_page``) nothing ends the front matter: a
+    series page listing the series' titles reads as running text, and read
+    so it ended the front matter before the title page and the imprint,
+    which were then set as paragraphs, their lines glued together (Ando:
+    "University of California Press Berkeley and Los Angeles, California
+    University of California Press, Ltd.").
     """
     from scriptor.reflow.cover import distributor_cover
     from scriptor.reflow.regions import region_of_heading
     from scriptor.reflow.toc import is_toc_page
     width = estimate_body_width(pages)
     front_limit = max(1, int(len(pages) * FRONT_MATTER_FRACTION))
+    imprint = imprint_page(pages, width, front_limit)
     mode = "frontmatter"
     for position, p in enumerate(pages):
         # A distributor's cover sheet is set as running text, and read as such
@@ -763,7 +801,7 @@ def assign_modes(pages: list[Page]) -> None:
         # that the volume counts its title page, which every volume counted
         # from 1 does — reading it as the body would hand the whole front
         # matter to the main text.
-        elif mode in ("frontmatter", "toc") and (
+        elif mode in ("frontmatter", "toc") and (imprint is None or position > imprint) and (
             is_prose_page(p, width)
             or (p.label == "1" and p.label_source == "printed")
         ):
@@ -1728,8 +1766,16 @@ def render_main(
     ]
 
 
+# A gap this wide inside a line of the front matter parts two things set
+# side by side on one height -- a series' name left and right of its emblem
+# -- that the text layer joined into one line.
+_FRONT_GAP = re.compile(r"\s{4,}")
+
+
 def render_frontmatter(pages: list[Page]) -> list[str]:
-    """Front matter: original lines preserved, one block per page."""
+    """Front matter: original lines preserved, one block per page (§4.4: in
+    the front-matter region a line is a line). Two things the text layer
+    joined across a wide gap become two lines."""
     blocks: list[str] = []
     for p in pages:
         if not p.body_lines:
@@ -1737,7 +1783,8 @@ def render_frontmatter(pages: list[Page]) -> list[str]:
         # The marker is a block of its own (spec §4.2): on the line above
         # the page's lines it would be the first line of their paragraph.
         marker = f"[p. {p.label}]\n\n" if p.label is not None else ""
-        blocks.append(marker + "\n".join(p.body_lines).rstrip())
+        lines = [part for line in p.body_lines for part in _FRONT_GAP.split(line.strip())]
+        blocks.append(marker + "\n".join(lines).rstrip())
     return blocks
 
 
