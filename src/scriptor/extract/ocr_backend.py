@@ -46,7 +46,7 @@ from pathlib import Path
 
 import pymupdf
 
-from scriptor.page import Box, Glyph, Line, SourcePage, Span, dumps
+from scriptor.page import Box, Glyph, Line, PageModel, Span, dumps
 
 DPI = 300
 
@@ -228,7 +228,7 @@ def ocr_image(png: Path, *, lang: str, dpi: int = DPI, glyphs: bool = False,
 
 
 def read_page(page: pymupdf.Page, index: int, *, lang: str, dpi: int = DPI,
-              glyphs: bool = False, exe: str | None = None) -> SourcePage:
+              glyphs: bool = False, exe: str | None = None) -> PageModel:
     """One page as it is printed: rendered, read, measured.
 
     ``index`` is the physical page, 1-based, as in every page model.
@@ -238,7 +238,7 @@ def read_page(page: pymupdf.Page, index: int, *, lang: str, dpi: int = DPI,
         png = Path(tmp) / "page.png"
         page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY).save(png)
         hocr = ocr_image(png, lang=lang, dpi=dpi, glyphs=glyphs, exe=exe)
-    return SourcePage(
+    return PageModel(
         index=index,
         lines=parse_hocr(hocr, dpi, glyphs=glyphs),
         width=round(page.rect.width, 2),
@@ -265,9 +265,9 @@ def extract(pdf_path: str | Path, out_dir: str | Path, *, lang: str, dpi: int = 
             out_dir,
         )
         for index, page in enumerate(doc, start=1):
-            source_page = read_page(page, index, lang=lang, dpi=dpi, glyphs=glyphs, exe=exe)
+            page_model = read_page(page, index, lang=lang, dpi=dpi, glyphs=glyphs, exe=exe)
             path = out_dir / f"{index:08d}.json"
-            path.write_text(dumps(source_page), encoding="utf-8")
+            path.write_text(dumps(page_model), encoding="utf-8")
             written.append(path)
             print(f"\rOCR {index}/{len(doc)}", end="", file=sys.stderr, flush=True)
     print(file=sys.stderr)

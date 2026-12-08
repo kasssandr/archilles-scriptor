@@ -1,25 +1,26 @@
 """``scriptor typeset``: a prepared document set again as a PDF, page for page.
 
-Every printed page of the source keeps its address. In the ``page_for_page``
-profile each source page is set on a page of its own; where a page needs more
+Every printed page of the original keeps its address. In the ``page_for_page``
+profile each page of the original is set on a page of its own; where a page needs more
 room -- a translation runs longer than its original -- it runs on to a second
 page, and the two are labelled ``50a`` and ``50b`` instead of pushing the
-rest of the volume out of step. In the ``tablet`` profile each source page is
+rest of the volume out of step. In the ``tablet`` profile each page of the original is
 set on two pages in larger type, ``a`` on the left and ``b`` on the right of a
 tablet held sideways; a page that needs more takes four, never three, so that
 ``a`` stays left. In the ``parallel`` profile (a parallel text, in German a
-*Synopse*) each source page is set on a
+*Synopse*) each page of the original is set on a
 page for the screen, read beside the original's page, never printed. Where it
 needs more room than the original's, it has two forms (``OVERRUNS``): the
 ``extended`` page runs as long as it needs, exactly one page for every page of
-the source; the ``extra`` page has the size of the original's and runs on to an
+the original; the ``extra`` page has the size of the original's and runs on to an
 extra page, ``50a`` and ``50b``, beside which the original's page stands
 again. Given the original's PDF (``original``), the parallel text becomes one file
 of spreads: the original's page on the left, the translation's on the right,
 for any PDF viewer that shows two pages at a time, offline.
 
-Every setting carries in its document information which page of the source
-PDF each of its pages stands for (``ScriptorSourcePages``), where the
+Every setting carries in its document information which page of the
+original's PDF each of its pages stands for (``ScriptorOriginalPages``;
+``ScriptorSourcePages`` in a setting made before December 2026), where the
 pagination sidecar knows it, so that a reader can show the two side by side.
 
 The size of the type is chosen once for the whole volume, never page by page:
@@ -83,7 +84,7 @@ ALIASES = {"reference": "page_for_page", "synopse": "parallel"}
 # The forms of a parallel-text page that needs more room than the original's.
 OVERRUNS = ("extended", "extra")
 FONTS = ["Libertinus Serif", "New Computer Modern"]
-# The share of source pages that may run over (and be split a/b) once the
+# The share of the original's pages that may run over (and be split a/b) once the
 # size is chosen. The size is lowered for the whole volume, a quarter point at
 # a time, until no more than this share runs over -- or the profile's floor is
 # reached, below which the type would no longer read comfortably.
@@ -97,21 +98,21 @@ FIT_STEP = 0.25
 class Report:
     pdf: Path
     pages: int = 0                       # physical pages of the PDF
-    source_pages: int = 0                # page markers set
+    original_pages: int = 0              # page markers set
     overflow: list[str] = field(default_factory=list)   # labels that ran over
     profile: str = "page_for_page"
     size: float = 0.0                    # the type size chosen for the volume
     tried: list[tuple[float, float]] = field(default_factory=list)  # (size, share)
-    flow: bool = False                   # set without the source's pages
+    flow: bool = False                   # set without the original's pages
     missing_images: list[str] = field(default_factory=list)  # named, not found, left out
     note_style: dict | None = None       # {"original": …, "set": …} (scriptor.notestyle)
     note_form: dict | None = None        # {"original": …, "set": …} (notestyle.resolve_form)
     overrun: str = ""                    # the parallel text's form: extended or extra (OVERRUNS)
-    additions: int = 0                   # enrichments set as lettered notes
+    lettered: int = 0                    # enrichments set as lettered notes
 
     @property
     def overflow_share(self) -> float:
-        return len(self.overflow) / self.source_pages if self.source_pages else 0.0
+        return len(self.overflow) / self.original_pages if self.original_pages else 0.0
 
     def text(self) -> str:
         per = PROFILES[self.profile]["per_page"]
@@ -120,18 +121,18 @@ class Report:
         missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
                    if self.missing_images else []) + report(self.note_style) + report_form(
             self.note_form) + (
-            [f"Enrichments as lettered notes: {self.additions}"] if self.additions else [])
+            [f"Enrichments as lettered notes: {self.lettered}"] if self.lettered else [])
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
                               f"Profile: {self.profile}, flowing, type {self.size:g} pt",
                               f"PDF pages: {self.pages}"] + missing)
         lines = [
             f"Written: {self.pdf}",
-            f"Profile: {self.profile} ({per} page{'s' if per > 1 else ''} per source page"
+            f"Profile: {self.profile} ({per} page{'s' if per > 1 else ''} per page of the original"
             + (f", {self.overrun} page" if self.overrun else "") + f"), type {self.size:g} pt"
             + (" (tried " + ", ".join(f"{s:g} pt: {r:.0%}" for s, r in self.tried) + ")"
                if len(self.tried) > 1 else ""),
-            f"Source pages: {self.source_pages}, PDF pages: {self.pages}",
+            f"Pages of the original: {self.original_pages}, PDF pages: {self.pages}",
             f"Ran over: {len(self.overflow)} ({self.overflow_share:.1%})"
             + (f" -- {', '.join(self.overflow[:20])}{' …' if len(self.overflow) > 20 else ''}"
                if self.overflow else ""),
@@ -140,7 +141,7 @@ class Report:
 
 
 def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], list[str]]:
-    """The label of every physical page, and the source pages that ran over."""
+    """The label of every physical page, and the original's pages that ran over."""
     labels = [""] * total
     overflow = []
     starts = [m["page"] for m in marks] + [total + 1]
@@ -258,11 +259,11 @@ def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
     import pypdf
     from pypdf.generic import NameObject
 
-    source = pypdf.PdfReader(str(original))
+    reader = pypdf.PdfReader(str(original))
     if pairs:
         listed = [(str(label), int(pos) - 1) for label, pos in pairs]
     else:
-        listed = [(label, i) for i, label in enumerate(source.page_labels)]
+        listed = [(label, i) for i, label in enumerate(reader.page_labels)]
     where: dict[tuple[str, int], int] = {}
     seen: dict[str, int] = {}
     for label, idx in listed:
@@ -271,8 +272,8 @@ def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
     # From the back, so that every index in front stays where it was.
     for i in reversed(range(len(keys))):
         idx = where.get(keys[i])
-        if idx is not None and 0 <= idx < len(source.pages):
-            writer.insert_page(source.pages[idx], i)
+        if idx is not None and 0 <= idx < len(reader.pages):
+            writer.insert_page(reader.pages[idx], i)
             page = writer.pages[i]
             if "/Annots" in page:
                 # The original's own links point into a file that is not here.
@@ -311,9 +312,9 @@ def _page_size(original: Path | None, pairs: list[list], width: float,
     return round(width, 1), round(width * ratio, 1)
 
 
-def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
+def _page_pairs(master: Path, sidecar: str | Path | None) -> list[list]:
     """``[label, pos]`` for every page the pagination sidecar knows, in its
-    order: which physical page of the source PDF carries which label."""
+    order: which physical page of the original's PDF carries which label."""
     path = Path(sidecar) if sidecar else master.with_name(master.name + ".pagination.json")
     if not path.exists():
         return []
@@ -325,9 +326,9 @@ def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
 def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page", *,
             size: float | None = None, title_page: bool = True,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
-            source_pages: str | Path | None = None,
+            pagination: str | Path | None = None,
             original: str | Path | None = None, note_style: str = "auto",
-            added: str = "notes", running_heads: bool = True,
+            enrichments: str = "notes", running_heads: bool = True,
             note_form: str = "auto", overrun: str = "extended") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
@@ -338,15 +339,15 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     in the text, ``margin`` in the outer margin beside the line, with a
     stroke in the text where the page begins.
 
-    ``source_pages`` is the pagination sidecar (spec §6.3) that says which
-    page of the source PDF carries which label; by default the master's own.
+    ``pagination`` is the pagination sidecar (spec §6.3) that says which
+    page of the original's PDF carries which label; by default the master's own.
     A translation has none of its own and is given its original's.
 
     ``note_style`` says on which side of the punctuation the note numbers
     stand (``scriptor.notestyle``): by default the original's, unless the
-    language the volume is set in forbids it. ``added`` says where the
+    language the volume is set in forbids it. ``enrichments`` says where the
     enrichments go, as lettered notes, in the text or nowhere
-    (``typeset.additions``). ``note_form`` prints the
+    (``typeset.enrichments``). ``note_form`` prints the
     numbers raised or raised with a bracket, by default as the original does.
     ``running_heads`` sets the
     volume's title and the chapter at the head of the page, where the profile
@@ -367,8 +368,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     if overrun != "extended" and (profile != "parallel" or flow):
         raise ValueError("an extra page goes along only with the parallel profile, not flowing")
     master, out = Path(master), Path(out)
-    pairs = _source_pages(master, source_pages)
-    model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added,
+    pairs = _page_pairs(master, pagination)
+    model = document_model(master, flow=flow, note_style=note_style, lang=lang, enrichments=enrichments,
                            note_form=note_form)
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     prof["running_heads"] = running_heads and prof.get("running_heads", False)
@@ -418,7 +419,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)
     if pairs:
-        writer.add_metadata({"/ScriptorSourcePages": json.dumps(pairs, ensure_ascii=False)})
+        writer.add_metadata({"/ScriptorOriginalPages": json.dumps(pairs, ensure_ascii=False)})
     body = pmarks[0]["page"] - 1 if pmarks else total
     if body:
         # The front matter counts in the source's own figures: "I" before "II".
@@ -454,19 +455,19 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("wb") as fh:
         writer.write(fh)
-    return Report(pdf=out, pages=total, source_pages=0 if flow else len(pmarks),
+    return Report(pdf=out, pages=total, original_pages=0 if flow else len(pmarks),
                   overflow=overflow, profile=profile, size=s, tried=tried,
                   flow=flow, missing_images=model["missing_images"],
                   note_style=model["meta"].get("note_style"),
                   note_form=model["meta"].get("note_form"),
-                  additions=model["meta"].get("additions", 0),
+                  lettered=model["meta"].get("lettered", 0),
                   overrun=overrun if profile == "parallel" else "")
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
          title_page: bool, lang: str | None, flow: bool = False, marks: str = "inline",
-         check: bool = False, source_pages: Path | None = None,
-         original: Path | None = None, note_style: str = "auto", added: str = "notes",
+         check: bool = False, pagination: Path | None = None,
+         original: Path | None = None, note_style: str = "auto", enrichments: str = "notes",
          running_heads: bool = True, note_form: str = "auto",
          overrun: str = "extended") -> int:
     try:
@@ -480,8 +481,8 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
                                f"{'.extra' if overrun == 'extra' else ''}"
                                f"{'.mit-original' if original else ''}.pdf")
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
-                     marks=marks, source_pages=source_pages, original=original,
-                     note_style=note_style, added=added, running_heads=running_heads,
+                     marks=marks, pagination=pagination, original=original,
+                     note_style=note_style, enrichments=enrichments, running_heads=running_heads,
                      note_form=note_form, overrun=overrun)
     print(report.text())
     if check:

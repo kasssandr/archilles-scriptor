@@ -34,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from statistics import median
 
-from scriptor.page import Line, SourcePage
+from scriptor.page import Line, PageModel
 
 # Points. A lane narrower than this is the white between two words of a running
 # head, not a column boundary; ACM sets 24pt, two-column lexica 10--20pt.
@@ -96,7 +96,7 @@ class Gutter:
         return self.x1 - self.x0
 
 
-def _boxed(pages: list[SourcePage]) -> list[Line]:
+def _boxed(pages: list[PageModel]) -> list[Line]:
     return [
         line
         for page in pages
@@ -105,7 +105,7 @@ def _boxed(pages: list[SourcePage]) -> list[Line]:
     ]
 
 
-def _page_width(pages: list[SourcePage]) -> float | None:
+def _page_width(pages: list[PageModel]) -> float | None:
     """The dominant page width. A single foldout must not move the search band."""
     counts: dict[float, int] = {}
     for page in pages:
@@ -144,7 +144,7 @@ def _clear_zones(lines: list[Line], max_crossing: int) -> list[tuple[float, floa
     return zones
 
 
-def _column_depth(pages: list[SourcePage], x0: float, x1: float) -> tuple[int, int]:
+def _column_depth(pages: list[PageModel], x0: float, x1: float) -> tuple[int, int]:
     """Printed lines left and right of the lane, counted on the page that shows most.
 
     Baselines are rounded to the point: the fragments of one printed line scatter
@@ -163,7 +163,7 @@ def _column_depth(pages: list[SourcePage], x0: float, x1: float) -> tuple[int, i
 
 
 def find_gutter(
-    pages: list[SourcePage],
+    pages: list[PageModel],
     *,
     min_width: float = MIN_GUTTER_WIDTH,
     max_crossing_share: float = MAX_CROSSING_SHARE,
@@ -183,7 +183,7 @@ def find_gutter(
 
 def _lane_of(
     lines: list[Line],
-    pages: list[SourcePage],
+    pages: list[PageModel],
     width: float | None,
     *,
     min_width: float,
@@ -223,7 +223,7 @@ def _lane_of(
 
 
 def page_gutters(
-    pages: list[SourcePage],
+    pages: list[PageModel],
     *,
     min_width: float = MIN_GUTTER_WIDTH,
     max_crossing_share: float = MAX_CROSSING_SHARE,
@@ -362,7 +362,7 @@ def column_of(line: Line, gutter: Gutter) -> str | None:
     return "left" if left_of_lane > right_of_lane else "right"
 
 
-def reading_order(page: SourcePage, gutter: Gutter) -> list[list[Line]]:
+def reading_order(page: PageModel, gutter: Gutter) -> list[list[Line]]:
     """Split one page into blocks, in the order a reader takes them.
 
     A line the columns do not own closes the band above it and opens one of its

@@ -191,7 +191,7 @@ class Line:
 
 
 @dataclass
-class SourcePage:
+class PageModel:
     index: int                          # physical page, 1-based file ordinal
     lines: list[Line] = field(default_factory=list)
     width: float | None = None
@@ -291,7 +291,7 @@ def _link_in(raw: dict) -> Link:
     return Link(box=_box_in(raw["box"]), target=raw["target"])
 
 
-def to_dict(page: SourcePage) -> dict:
+def to_dict(page: PageModel) -> dict:
     out: dict = {"version": SCHEMA_VERSION, "index": page.index}
     if page.source:
         out["source"] = page.source
@@ -307,11 +307,11 @@ def to_dict(page: SourcePage) -> dict:
     return out
 
 
-def from_dict(payload: dict) -> SourcePage:
+def from_dict(payload: dict) -> PageModel:
     version = payload.get("version")
     if version != SCHEMA_VERSION:
         raise ValueError(f"unsupported page schema version {version!r}")
-    return SourcePage(
+    return PageModel(
         index=payload["index"],
         lines=[_line_in(line) for line in payload.get("lines", [])],
         width=payload.get("width"),
@@ -322,12 +322,12 @@ def from_dict(payload: dict) -> SourcePage:
     )
 
 
-def dumps(page: SourcePage) -> str:
+def dumps(page: PageModel) -> str:
     """Stable JSON, so a page diffs cleanly in version control."""
     return json.dumps(to_dict(page), indent=1, ensure_ascii=False) + "\n"
 
 
-def loads(text: str) -> SourcePage:
+def loads(text: str) -> PageModel:
     return from_dict(json.loads(text))
 
 
@@ -335,20 +335,20 @@ def loads(text: str) -> SourcePage:
 # Loading a pages directory
 # ----------------------------------------------------------------------
 
-def page_from_text(index: int, text: str) -> SourcePage:
+def page_from_text(index: int, text: str) -> PageModel:
     """Lift a plain page TXT into the model: one span per line, no geometry.
 
     Blank lines are kept as empty lines -- ``reflow.parse_page`` reads them as
     paragraph breaks, so dropping them would silently merge paragraphs.
     """
-    return SourcePage(
+    return PageModel(
         index=index,
         lines=[Line(spans=[Span(line)] if line else []) for line in text.splitlines()],
         source="text",
     )
 
 
-def load_pages(src: str | Path) -> list[SourcePage]:
+def load_pages(src: str | Path) -> list[PageModel]:
     """Read a pages directory: JSON when present, else legacy page TXT.
 
     A directory holding both formats for the same page is an error, not a question

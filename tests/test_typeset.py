@@ -86,8 +86,8 @@ def test_a_quote_of_several_lines_is_verse_with_stanzas_and_a_source(tmp_path):
     verse = [b for b in blocks if b["t"] == "quote" and b.get("verse")]
     assert [_text(b["runs"]) for b in verse] == ["Erste Zeile,", "zweite Zeile.", "Neue Strophe."]
     assert [b["gap"] for b in verse] == ["first", "", "stanza"]
-    source = next(b for b in blocks if b["t"] == "source")
-    assert _text(source["runs"]) == "Ps 1,1" and source["end"] is True
+    attribution = next(b for b in blocks if b["t"] == "attribution")
+    assert _text(attribution["runs"]) == "Ps 1,1" and attribution["end"] is True
     prose = [b for b in blocks if b["t"] == "quote" and not b.get("verse")]
     assert [_text(b["runs"]) for b in prose] == ["Ein Prosazitat in einer Zeile."]
 
@@ -168,7 +168,7 @@ def test_an_author_list_in_the_front_matter_is_read(tmp_path):
 
 # the labels ----------------------------------------------------------------
 
-def test_labels_count_the_pages_a_source_page_ran_over_to():
+def test_labels_count_the_pages_a_page_of_the_original_ran_over_to():
     marks = [{"label": "1", "page": 2}, {"label": "2", "page": 3}, {"label": "3", "page": 5}]
     labels, overflow = _labels(marks, 5, per_page=1)
     assert labels == ["", "1", "2a", "2b", "3"]
@@ -184,7 +184,7 @@ def test_tablet_labels_always_carry_a_letter():
 
 # a real setting --------------------------------------------------------------
 
-def test_a_master_is_set_with_the_source_page_numbers_as_pdf_labels(tmp_path):
+def test_a_master_is_set_with_the_original_page_numbers_as_pdf_labels(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -543,7 +543,7 @@ def test_the_parallel_text_with_its_original_is_one_file_of_spreads(tmp_path):
         typeset(master, tmp_path / "x.pdf", "page_for_page", original=original)
 
 
-def test_the_parallel_text_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_path):
+def test_the_parallel_text_sets_each_page_of_the_original_on_one_page_as_long_as_it_needs(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -559,7 +559,7 @@ def test_the_parallel_text_sets_each_source_page_on_one_page_as_long_as_it_needs
     assert labels == ["1", "2", "3"] and not report.overflow
     assert heights[1] > 2 * heights[0]
     # Which page of the source PDF each label stands for, from the sidecar.
-    assert json.loads(reader.metadata["/ScriptorSourcePages"]) == [["1", 1], ["2", 2], ["3", 3]]
+    assert json.loads(reader.metadata["/ScriptorOriginalPages"]) == [["1", 1], ["2", 2], ["3", 3]]
 
 
 def test_the_parallel_text_with_extra_pages_has_the_size_of_the_originals(tmp_path):

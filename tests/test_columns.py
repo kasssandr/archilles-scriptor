@@ -1,4 +1,4 @@
-from scriptor.page import Box, Line, SourcePage, Span
+from scriptor.page import Box, Line, PageModel, Span
 from scriptor.reflow.columns import Gutter, find_gutter
 from scriptor.reflow.textlines import reconstruct
 
@@ -18,7 +18,7 @@ def _two_column_page(index, *, width=612.0, rows=20):
         y = 90.0 + i * 12.0
         lines.append(_frag(f"left line {i}", 55.0, y, x1=296.0))
         lines.append(_frag(f"right line {i}", 320.0, y, x1=557.0))
-    return SourcePage(index=index, width=width, height=792.0, lines=lines)
+    return PageModel(index=index, width=width, height=792.0, lines=lines)
 
 
 def _single_column_page(index, *, width=332.0, rows=20):
@@ -30,7 +30,7 @@ def _single_column_page(index, *, width=332.0, rows=20):
     for i in range(rows):
         y = 60.0 + i * 12.5
         lines.append(_frag(f"prose line {i}", 30.0, y, x1=302.0))
-    return SourcePage(index=index, width=width, height=792.0, lines=lines)
+    return PageModel(index=index, width=width, height=792.0, lines=lines)
 
 
 def test_a_two_column_document_reports_its_gutter():
@@ -67,7 +67,7 @@ def test_a_wide_margin_beside_the_type_area_is_not_a_gutter():
         ]
         for i in range(30):
             lines.append(_frag(f"prose line {i}", 220.5, 120.0 + i * 12.0, x1=543.0))
-        pages.append(SourcePage(index=index, width=603.0, height=792.0, lines=lines))
+        pages.append(PageModel(index=index, width=603.0, height=792.0, lines=lines))
 
     assert find_gutter(pages) is None
     assert find_gutter(pages, min_side_share=0.0, min_depth=1) is not None
@@ -79,7 +79,7 @@ def test_two_fragments_of_one_printed_line_are_not_two_columns():
     The white is a word space that the backend happened to break on. A column is
     not a hole in one line, it is a hole many lines deep.
     """
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0, height=400.0,
         lines=[_frag("Die Fragmente einer Zeile", 30.0, 50.0),
                _frag("gehoeren zusammen.", 190.0, 50.4)],
@@ -105,7 +105,7 @@ def test_a_page_carrying_only_a_sideways_line_has_nothing_for_the_columns():
     stamp = "Downloaded from a repository on a day in the year"
     box = Box(580.0, 100.0, 592.0, 700.0)
     sideways = Line(spans=[Span(stamp, box=box, size=9.0)], box=box, baseline=700.0)
-    page = SourcePage(index=7, width=612.0, height=792.0, lines=[sideways])
+    page = PageModel(index=7, width=612.0, height=792.0, lines=[sideways])
 
     assert reconstruct(page, gutter=Gutter(296.0, 320.0)).lines == [stamp]
 
@@ -125,7 +125,7 @@ def test_a_folio_centred_in_the_gutter_keeps_its_place():
     lane. It belongs to neither column: assigned to one, it lands mid-page and the
     footer detection never sees it at the foot of the page again.
     """
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=612.0,
         height=792.0,
@@ -149,7 +149,7 @@ def test_a_float_does_not_cut_the_column_running_past_it():
     after them — where it can no longer cut "…operates under very" from
     "different framing across harnesses".
     """
-    page = SourcePage(
+    page = PageModel(
         index=5,
         width=612.0,
         height=792.0,
@@ -187,7 +187,7 @@ def test_a_running_head_over_one_column_belongs_to_the_page():
         lines.append(_frag(f"left line {i}", 55.0, y, x1=296.0))
         lines.append(_frag(f"right line {i}", 320.0, y, x1=557.0))
     lines.append(_frag("3", 303.0, 720.0, x1=309.0))
-    page = SourcePage(index=2, width=612.0, height=792.0, lines=lines)
+    page = PageModel(index=2, width=612.0, height=792.0, lines=lines)
 
     result = reconstruct(page, gutter=Gutter(296.0, 320.0))
 
@@ -212,7 +212,7 @@ def test_a_table_between_the_columns_is_read_after_them():
     lines.append(_frag("Table 1: Overall accuracy on the subset", 55.0, 90.0, x1=557.0))
     lines.append(_frag("Model Harness grep vector", 55.0, 105.0, x1=557.0))
     lines.append(_frag("5", 303.0, 720.0, x1=309.0))
-    page = SourcePage(index=5, width=612.0, height=792.0, lines=lines)
+    page = PageModel(index=5, width=612.0, height=792.0, lines=lines)
 
     result = reconstruct(page, gutter=Gutter(296.0, 320.0))
 
@@ -238,7 +238,7 @@ def test_a_float_is_anchored_at_the_first_paragraph_break():
         _frag("Table 1: Overall accuracy on the subset", 55.0, 90.0, x1=557.0),
         _frag("5", 303.0, 720.0, x1=309.0),
     ]
-    page = SourcePage(index=5, width=612.0, height=792.0, lines=lines)
+    page = PageModel(index=5, width=612.0, height=792.0, lines=lines)
 
     result = reconstruct(page, gutter=Gutter(296.0, 320.0))
 
@@ -271,7 +271,7 @@ def _shifted_page(index, *, shift, width=612.0, rows=20):
                   line.box.x1 + shift, line.box.y1)
         moved.append(Line(spans=[Span(line.text, box=box, size=9.0)],
                           box=box, baseline=line.baseline))
-    return SourcePage(index=index, width=width, height=792.0, lines=moved)
+    return PageModel(index=index, width=width, height=792.0, lines=moved)
 
 
 def test_a_gutter_that_alternates_between_verso_and_recto_is_still_a_gutter():
@@ -292,7 +292,7 @@ def test_a_page_without_a_lane_of_its_own_still_gets_the_volume_s():
     """A full-width table hides the lane on one page. The volume keeps it."""
     from scriptor.reflow.columns import page_gutters
 
-    wide = SourcePage(index=7, width=612.0, height=792.0, lines=[
+    wide = PageModel(index=7, width=612.0, height=792.0, lines=[
         _frag(f"a table row running right across {i}", 55.0, 90.0 + i * 12.0,
               x1=557.0)
         for i in range(20)

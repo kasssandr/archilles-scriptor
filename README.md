@@ -325,18 +325,18 @@ scriptor epub book.md                             # EPUB 3
 scriptor docx book.md                             # Word
 ```
 
-Every setting keeps what a scholar cites by: the printed page of the source
-and the printed number of a note. `typeset` sets each page of the source on a
+Every setting keeps what a scholar cites by: the printed page of the original
+and the printed number of a note. `typeset` sets each page of the original on a
 page of its own (`page_for_page`), on two pages for a tablet held sideways
 (`tablet`), or beside the original as a parallel text (`parallel`). There a page that needs more
 room than the original's either runs as long as it needs (`--overrun
 extended`) or keeps the original's size and runs on to an extra page, beside
 which the original's page stands again (`--overrun extra`). With `--flow` the
-text runs on and the source's page numbers stand in the text or the margin.
-The EPUB flows too and knows the source's pages in its page list. The Word
+text runs on and the original's page numbers stand in the text or the margin.
+The EPUB flows too and knows the original's pages in its page list. The Word
 document is for further work: its notes are real footnotes, which Word counts
-itself where the source counts on, in a section of their own where the source
-begins again from 1; the source's pages are bookmarks.
+itself where the original counts on, in a section of their own where the original
+begins again from 1; the original's pages are bookmarks.
 
 Enrichments, the translations, corrigenda and addenda a later hand adds in
 brackets with a label (spec §4.9), are a series of lettered notes in the study
@@ -466,7 +466,7 @@ src/scriptor/
     footnotes.py        # binding logic
   typeset/
     model.py            # the master as blocks, runs and notes, for every setting
-    additions.py        # enrichments: found, lettered, short ones kept in the text
+    enrichments.py      # found, lettered, short ones kept in the text
     colophon.py         # what a setting says about itself, in German or English
     template.typ        # the Typst template of the PDF settings
     epub.py             # EPUB 3

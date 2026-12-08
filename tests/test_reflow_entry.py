@@ -1,6 +1,6 @@
 """The reflow enters through the page model and says what it measured."""
 
-from scriptor.page import Box, Line, Span, SourcePage, dumps
+from scriptor.page import Box, Line, Span, PageModel, dumps
 from scriptor.reflow.core import main
 
 
@@ -10,7 +10,7 @@ def _frag(text, x0, baseline, size=9.0):
 
 
 def _write(pages_dir, index, fragments, *, width=300.0):
-    page = SourcePage(index=index, width=width, height=400.0, source="pymupdf",
+    page = PageModel(index=index, width=width, height=400.0, source="pymupdf",
                       lines=[_frag(*f) for f in fragments])
     (pages_dir / f"{index:08d}.json").write_text(dumps(page), encoding="utf-8")
 
@@ -90,7 +90,7 @@ def test_a_reference_list_arrives_as_one_paragraph_per_entry(tmp_path):
         ("[5] Yunfan Gao and Yun Xiong. 2024. Retrieval-Augmented Genera-", 30.0, 155.0, 7.0),
         ("tion for Large Language Models: A Survey. arXiv preprint (2024).", 40.0, 165.0, 7.0),
     ]
-    page = SourcePage(index=1, width=300.0, height=400.0, source="pymupdf",
+    page = PageModel(index=1, width=300.0, height=400.0, source="pymupdf",
                       lines=[_frag(*f) for f in lines])
     (pages_dir / "00000001.json").write_text(dumps(page), encoding="utf-8")
 
@@ -153,7 +153,7 @@ def test_a_heading_ends_the_paragraph_it_follows(tmp_path):
     closes what is open instead of being swallowed by it."""
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0, height=400.0, source="pymupdf",
         lines=[
             _frag("Ein Absatz aus mehreren Zeilen, damit die Seite als", 30.0, 20.0),
@@ -178,7 +178,7 @@ def test_a_heading_ends_the_paragraph_it_follows(tmp_path):
 def test_a_heading_broken_over_two_lines_stays_one_heading(tmp_path):
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0, height=400.0, source="pymupdf",
         lines=[
             _frag("Ein Absatz aus mehreren Zeilen, damit die Seite als", 30.0, 20.0),

@@ -16,7 +16,7 @@ import json
 import pymupdf
 
 from scriptor.extract import pymupdf_backend
-from scriptor.page import SourcePage, loads, page_from_text
+from scriptor.page import PageModel, loads, page_from_text
 from scriptor.reflow.core import Page, reconcile_page_numbers
 
 
@@ -81,7 +81,7 @@ def test_pages_in_front_of_the_catalogues_first_rule_carry_no_label(tmp_path):
 
 
 def test_the_label_survives_the_json_round_trip():
-    page = SourcePage(index=7, label="xiv")
+    page = PageModel(index=7, label="xiv")
     from scriptor.page import dumps
     assert loads(dumps(page)).label == "xiv"
 

@@ -29,7 +29,7 @@ def _parts(path):
     return parts
 
 
-def test_the_notes_are_footnotes_counted_anew_where_the_source_begins_again(tmp_path):
+def test_the_notes_are_footnotes_counted_anew_where_the_original_begins_again(tmp_path):
     body = ("# Erstes Kapitel\n\n[p. 1]\n\nEins.[^1] Zwei.[^2]\n\n"
             "# Zweites Kapitel\n\n[p. 2]\n\nDrei.[^3] Vier.[^4] Stern.[^5]\n\n"
             "[^1]: Note eins.\n[^2]: Note zwei.\n[^3]: Wieder eins.\n[^4]: Wieder zwei.\n"
@@ -52,8 +52,8 @@ def test_the_notes_are_footnotes_counted_anew_where_the_source_begins_again(tmp_
     assert '<w:pStyle w:val="Heading1"/>' in doc
     assert 'w:name="p_1"' in doc and 'w:name="p_2"' in doc
     # The bookmark marks the point where the page begins, not its number.
-    assert re.search(r'w:name="p_2"/><w:bookmarkEnd w:id="\d+"/><w:r><w:rPr><w:rStyle w:val="SourcePage"/>', doc)
-    assert '<w:rStyle w:val="SourcePage"/></w:rPr><w:t xml:space="preserve">[2]</w:t>' in doc
+    assert re.search(r'w:name="p_2"/><w:bookmarkEnd w:id="\d+"/><w:r><w:rPr><w:rStyle w:val="OriginalPage"/>', doc)
+    assert '<w:rStyle w:val="OriginalPage"/></w:rPr><w:t xml:space="preserve">[2]</w:t>' in doc
     assert 'w:styleId="Heading1"><w:name w:val="heading 1"/>' in parts["word/styles.xml"]
 
 
@@ -82,7 +82,7 @@ def test_the_enrichments_are_lettered_footnotes_in_the_study_edition(tmp_path):
     assert "1912: makedonische" in notes and "[1912:" not in doc
     assert "als Fußnoten mit Buchstaben" in doc
 
-    report = write_docx(master, tmp_path / "reading.docx", added="none")
+    report = write_docx(master, tmp_path / "reading.docx", enrichments="none")
     doc = _parts(tmp_path / "reading.docx")["word/document.xml"]
     assert report.lettered == 0 and "Transl." not in doc and "makedonische" not in doc
     assert "Leseausgabe" in doc
@@ -103,4 +103,4 @@ def test_the_command_is_there():
     from scriptor.cli import build_parser
 
     args = build_parser().parse_args(["docx", "a.md", "--enrichments", "none"])
-    assert args.cmd == "docx" and args.additions == "none"
+    assert args.cmd == "docx" and args.enrichments == "none"

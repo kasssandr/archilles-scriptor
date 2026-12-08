@@ -36,7 +36,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from scriptor import notestyle
-from scriptor.typeset import additions
+from scriptor.typeset import enrichments as enr
 from scriptor.document import DEF_RE, load_bundle, parse_prepared
 from scriptor.reflow.regions import read_metadata_block
 
@@ -87,32 +87,32 @@ class _Inline:
     so that a paragraph cut at a page marker keeps its italics running."""
 
     def __init__(self, known_labels: set[str] | None, pages: bool = True,
-                 additions: dict | None = None, labels: tuple[str, ...] = (),
+                 lettered: dict | None = None, labels: tuple[str, ...] = (),
                  strip: bool = False) -> None:
         self.known = known_labels
         self.pages = pages
         self.italic = False
         self.bold = False
-        # Enrichments (typeset.additions): where a dict is given, each becomes
+        # Enrichments (typeset.enrichments): where a dict is given, each becomes
         # a note of its own series, kept here under "x1", "x2" …; with
         # ``strip`` they are left out; else they stay in the text as the
         # master has them. ``labels`` are the ones the document declares.
-        self.additions = additions
+        self.lettered = lettered
         self.labels = labels
         self.strip = strip
 
     def runs(self, text: str) -> list[dict]:
-        if self.additions is None and not self.strip:
+        if self.lettered is None and not self.strip:
             return self._runs(text)
         out: list[dict] = []
         pos = 0
-        for f in additions.find(text, self.labels):
+        for f in enr.find(text, self.labels):
             # One that is all there is (a line a later edition adds to a
             # list) is a block of its own, not a remark on a place.
             whole = not text[:f.start].strip() and not text[f.end:].strip(" .")
             if self.strip and whole:
                 return []
-            if not self.strip and (whole or additions.short(
+            if not self.strip and (whole or enr.short(
                     text[pos:f.start], text[f.content:f.end - 1], f.translation)):
                 continue
             out.extend(self._runs(text[pos:f.start]))
@@ -126,12 +126,12 @@ class _Inline:
                     while pos < len(text) and text[pos] in " \t":
                         pos += 1
                 continue
-            nid = f"x{len(self.additions) + 1}"
+            nid = f"x{len(self.lettered) + 1}"
             inner = _Inline(self.known, pages=False)
             # A corrigendum keeps its label in the note: "1912: Dezember"
             # says what "Dezember" alone would not.
             body = text[f.content if f.translation else f.start + 1:f.end - 1]
-            self.additions[nid] = _trim(inner.runs(body))
+            self.lettered[nid] = _trim(inner.runs(body))
             out.append({"t": "note", "id": nid})
         out.extend(self._runs(text[pos:]))
         return out
@@ -362,7 +362,7 @@ def _block(inline: _Inline, text: str, region: str) -> list[dict]:
 def _quote(inline: _Inline, lines: list[str]) -> list[dict]:
     """A block quote. A quote of several `>` lines is verse: its lines stay
     lines, an empty `>` line parts the stanzas, and a nested `>>` line is the
-    source, set flush right under the lines above it. A quote of one line is
+    attribution, set flush right under the lines above it. A quote of one line is
     prose and fills its lines like a paragraph."""
     if len(lines) == 1:
         return [{**b, "t": "quote"} if b["t"] == "para" else b for b in _paragraph(inline, lines, False)]
@@ -370,7 +370,7 @@ def _quote(inline: _Inline, lines: list[str]) -> list[dict]:
     gap = first = True
     for ln in lines:
         if src := QUOTE_RE.match(ln):
-            out.append({"t": "source", "runs": _trim(inline.runs(src.group(1).strip()))})
+            out.append({"t": "attribution", "runs": _trim(inline.runs(src.group(1).strip()))})
         elif not ln.strip():
             gap = True
         else:
@@ -380,7 +380,7 @@ def _quote(inline: _Inline, lines: list[str]) -> list[dict]:
                          "gap": "stanza" if gap and not first else ("first" if first else "")}
                     gap = first = False
                 out.append(b)
-    last = next((b for b in reversed(out) if b["t"] in ("quote", "source")), None)
+    last = next((b for b in reversed(out) if b["t"] in ("quote", "attribution")), None)
     if last:
         last["end"] = True
     return out
@@ -753,14 +753,14 @@ def _count_enrichments(doc, labels: tuple[str, ...], mode: str) -> dict:
     """How many translations and how many other enrichments the text and its
     notes carry, and what the setting does with them."""
     found = [f for part in [doc.body, *(fn.definition for fn in doc.footnotes)]
-             for line in part.split("\n") for f in additions.find(line, labels)]
+             for line in part.split("\n") for f in enr.find(line, labels)]
     return {"mode": mode, "translations": sum(f.translation for f in found),
             "other": sum(not f.translation for f in found)}
 
 
-def _letter_additions(blocks: list[dict], lang: str) -> dict[str, str]:
+def _letter_enrichments(blocks: list[dict], lang: str) -> dict[str, str]:
     """The letter every added translation is printed with, in reading order
-    through the volume (``additions.letter``)."""
+    through the volume (``enrichments.letter``)."""
     printed: dict[str, str] = {}
     count = 0
 
@@ -772,7 +772,7 @@ def _letter_additions(blocks: list[dict], lang: str) -> dict[str, str]:
         elif isinstance(node, dict):
             if node.get("t") == "note" and str(node.get("id", "")).startswith("x"):
                 count += 1
-                printed[node["id"]] = additions.letter(count, lang)
+                printed[node["id"]] = enr.letter(count, lang)
             for value in node.values():
                 if isinstance(value, (list, dict)):
                     walk(value)
@@ -782,23 +782,23 @@ def _letter_additions(blocks: list[dict], lang: str) -> dict[str, str]:
 
 
 def document_model(master: str | Path, *, flow: bool = False, note_style: str = "auto",
-                   lang: str | None = None, added: str = "notes",
+                   lang: str | None = None, enrichments: str = "notes",
                    note_form: str = "auto") -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
     With ``flow`` the blocks run on without the source's pages (``_flow``).
     ``note_style`` says on which side of the punctuation the note numbers are
     set (``scriptor.notestyle.resolve``); ``lang``, where the caller sets one,
-    is the language whose norm decides it. ``added`` says where the
+    is the language whose norm decides it. ``enrichments`` says where the
     enrichments go, translations and the corrigenda the document declares
-    (``additions``): ``notes`` gives them a lettered series of their own,
+    (``typeset.enrichments``): ``notes`` gives them a lettered series of their own,
     short ones kept in the text; ``inline`` leaves them all where the master
     has them; ``none`` leaves them out, for the reading edition. ``note_form``
     says how the numbers are printed, raised or raised with a bracket
     (``notestyle.resolve_form``).
     """
-    if added not in additions.MODES:
-        raise ValueError(f"unknown mode {added!r} for enrichments (known: {', '.join(additions.MODES)})")
+    if enrichments not in enr.MODES:
+        raise ValueError(f"unknown mode {enrichments!r} for enrichments (known: {', '.join(enr.MODES)})")
     master = Path(master)
     bundle = load_bundle(master)
     if bundle is not None:
@@ -819,10 +819,10 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         doc = parse_prepared(_definitions_to_end(notestyle.convert(text, set_style)))
     sidecar = _notes_sidecar(master)
 
-    added_notes: dict[str, list] = {}
-    labels = additions.declared(metadata)
-    inline = _Inline(known, additions=added_notes if added == "notes" else None,
-                     labels=labels, strip=added == "none")
+    lettered_notes: dict[str, list] = {}
+    labels = enr.declared(metadata)
+    inline = _Inline(known, lettered=lettered_notes if enrichments == "notes" else None,
+                     labels=labels, strip=enrichments == "none")
     blocks: list[dict] = []
     for m in BLOCK_RE.finditer(doc.body):
         block = m.group(0)
@@ -839,7 +839,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         # stray asterisk, not italics for the rest of the book.
         inline.italic = inline.bold = False
     lang = language(doc.body, metadata)
-    printed = _letter_additions(blocks, lang)
+    printed = _letter_enrichments(blocks, lang)
     blocks = _pull_pages_before_headings(blocks)
     missing_images = _place_images(blocks, master)
     _level_headings(blocks)
@@ -875,10 +875,10 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     anchored = _mark_back(blocks, placed)
 
     notes = {nid: {"printed": printed.get(nid, "*"), "end": False, "back": False,
-                   "added": True, "runs": runs} for nid, runs in added_notes.items()}
+                   "enrichment": True, "runs": runs} for nid, runs in lettered_notes.items()}
     # In a note an enrichment stays, as a note cannot carry notes; only
     # ``none`` takes it out there too.
-    note_inline = _Inline(known, pages=False, labels=labels, strip=added == "none")
+    note_inline = _Inline(known, pages=False, labels=labels, strip=enrichments == "none")
     for fn in doc.footnotes:
         note_inline.italic = note_inline.bold = False
         n = sidecar.get(fn.ident, {})
@@ -897,7 +897,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         "meta": {
             "title": title,
             "author": author,
-            "source": metadata.get("journal") or metadata.get("publisher") or "",
+            "published_in": metadata.get("journal") or metadata.get("publisher") or "",
             "lang": lang,
             "format_version": metadata.get("format_version", ""),
             "master": master.name,
@@ -912,9 +912,9 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             "flow": flow,
             "note_style": {"original": original_style, "set": set_style},
             "note_form": {"original": original_form, "set": set_form},
-            "additions": len(added_notes),
+            "lettered": len(lettered_notes),
             # What the text carries, whatever the setting does with it.
-            "enrichments": _count_enrichments(doc, labels, added),
+            "enrichments": _count_enrichments(doc, labels, enrichments),
             "short_title": running_head(title),
             # The left-hand head: the volume's title, or for an essay -- a text
             # of one chapter at most -- its author, as journals set it.

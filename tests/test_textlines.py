@@ -1,4 +1,4 @@
-from scriptor.page import Box, Line, SourcePage, Span
+from scriptor.page import Box, Line, PageModel, Span
 from scriptor.reflow.textlines import reconstruct
 
 
@@ -12,7 +12,7 @@ def _frag(text, x0, baseline, *, x1=None, top=None):
 
 def test_fragments_on_one_baseline_become_one_printed_line():
     """Thil-Lorrain p.136: four fragments, one printed line, x order decides."""
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=312.0,
         lines=[
@@ -39,7 +39,7 @@ def test_clustering_uses_the_baseline_not_the_box_top():
     'falls' sits 2.2pt below 'sich' because it has no ascender. Clustering on the
     box would tear it out of its line and print it on its own.
     """
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=346.0,
         lines=[
@@ -57,7 +57,7 @@ def test_clustering_uses_the_baseline_not_the_box_top():
 
 def test_a_tolerance_is_needed_the_baselines_are_not_identical():
     """Seeck: 98.34 and 98.70 belong together; a bare equality check splits them."""
-    page = SourcePage(
+    page = PageModel(
         index=1, width=346.0,
         lines=[_frag("ihre", 25.5, 98.70), _frag("Herren,", 60.0, 98.34)],
     )
@@ -71,7 +71,7 @@ def test_a_tolerance_of_two_would_merge_two_printed_lines():
 
     Two points is too generous: it is why BASELINE_TOLERANCE is 1.0.
     """
-    page = SourcePage(
+    page = PageModel(
         index=1, width=346.0,
         lines=[_frag("erste Zeile", 25.5, 100.0), _frag("zweite Zeile", 25.5, 101.8)],
     )
@@ -81,7 +81,7 @@ def test_a_tolerance_of_two_would_merge_two_printed_lines():
 
 
 def test_already_whole_lines_are_left_alone():
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=331.0,
         lines=[_frag("documents of the same Viennois region", 30, 43.0),
@@ -95,7 +95,7 @@ def test_already_whole_lines_are_left_alone():
 
 
 def test_a_wide_gap_inside_the_page_is_counted():
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=400.0,
         lines=[
@@ -117,7 +117,7 @@ def test_a_running_head_and_its_page_number_do_not_warn():
     That is 25.3 % — a column break it is not. The topmost and bottommost printed
     lines are exempt, because that is where running heads and folios live.
     """
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=332.0,
         lines=[
@@ -136,7 +136,7 @@ def test_a_running_head_and_its_page_number_do_not_warn():
 
 
 def test_pages_without_geometry_are_passed_through_unchanged():
-    page = SourcePage(
+    page = PageModel(
         index=1,
         lines=[Line(spans=[Span("alpha")]), Line(spans=[]), Line(spans=[Span("beta")])],
     )
@@ -151,7 +151,7 @@ def test_pages_without_geometry_are_passed_through_unchanged():
 def test_a_half_measured_page_is_not_reordered():
     """One line without a baseline and we measure nothing: sorting the rest would
     move the unmeasured line to an arbitrary place."""
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0,
         lines=[_frag("gemessen", 20, 50.0), Line(spans=[Span("ungemessen")])],
     )
@@ -163,7 +163,7 @@ def test_a_half_measured_page_is_not_reordered():
 
 
 def test_an_empty_page_reconstructs_to_nothing():
-    result = reconstruct(SourcePage(index=1))
+    result = reconstruct(PageModel(index=1))
     assert result.lines == []
     assert result.measured is False
 
@@ -184,7 +184,7 @@ def test_the_emphasised_head_of_a_line_is_measured():
     """Sen et al. p.3 sets a run-in heading in italics and the prose that follows
     in roman, on one printed line: '3.2.1 Lexical Search (Grep). The grep tool …'
     """
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=612.0,
         lines=[
@@ -205,7 +205,7 @@ def test_emphasis_across_two_fragments_counts_the_joining_space():
     """Sen et al. hands over the number and the title as separate fragments:
     '2.3' and 'Tool-Calling Architectures'. Assembly puts a space between them,
     and the emphasis run has to cover it, or the heading loses its last letter."""
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=612.0,
         lines=[
@@ -229,7 +229,7 @@ def test_a_line_set_across_the_page_is_read_ahead_of_it():
     it is read ahead of the page, not inside it. Ahead, because the foot of the
     page carries the printed page number, and that number is the citation.
     """
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=612.0,
         lines=[
@@ -261,7 +261,7 @@ def test_a_slightly_tall_scrap_is_not_a_margin_stamp():
     A stamp runs down the whole margin: it is *much* taller than it is wide.
     """
     box = Box(20.0, 700.0, 44.0, 730.0)          # 24pt wide, 30pt tall
-    page = SourcePage(
+    page = PageModel(
         index=1,
         width=332.0,
         lines=[
@@ -285,7 +285,7 @@ def _body(text, x0, baseline, x1=330.0, size=10.0):
 
 
 def _fried_page(folio_x0, folio, body_x0, title_x0):
-    return SourcePage(index=35, width=394.0, height=618.0, lines=[
+    return PageModel(index=35, width=394.0, height=618.0, lines=[
         _body(folio, folio_x0, 537.8, x1=folio_x0 + 10, size=9.0),
         _body("Die unbekannte Kindheit eines Herrschers", title_x0, 566.0,
               x1=366.0, size=8.0),
@@ -338,13 +338,13 @@ def test_a_contents_page_keeps_its_numbers():
     for k, title in enumerate(entries):
         lines += [_body(title, 46.0, 100.0 + 14 * k, x1=46.0 + 8 * len(title)),
                   _body(str(9 + 20 * k), 356.0, 100.0 + 14 * k, x1=366.0, size=9.0)]
-    result = reconstruct(SourcePage(index=5, width=394.0, height=618.0, lines=lines))
+    result = reconstruct(PageModel(index=5, width=394.0, height=618.0, lines=lines))
     assert result.lines[-1] == "Der Kriegskönig 89"
 
 
 def test_a_number_inside_the_type_area_stays_on_its_line():
     # A contents entry or a table's last cell ends at the measure, not past it.
-    page = SourcePage(index=5, width=394.0, height=618.0, lines=[
+    page = PageModel(index=5, width=394.0, height=618.0, lines=[
         _body("Vorwort", 46.0, 100.0, x1=90.0),
         _body("9", 320.0, 100.0, x1=330.0),
         _body("Der Knabe und seine Welt, ein langer Titel der Zeile", 46.0, 114.0),
@@ -355,7 +355,7 @@ def test_a_number_inside_the_type_area_stays_on_its_line():
 
 def test_a_marginal_number_beside_another_line_is_not_taken():
     # A paragraph number in the margin beside the first line counts the text.
-    page = SourcePage(index=5, width=394.0, height=618.0, lines=[
+    page = PageModel(index=5, width=394.0, height=618.0, lines=[
         _body("12", 340.0, 100.0, x1=350.0),
         _body("Erste Zeile des Absatzes mit seiner Randnummer daneben", 46.0, 100.0),
         _body("Zweite Zeile des Absatzes, die ohne jede Nummer auskommt", 46.0, 114.0),
@@ -435,7 +435,7 @@ def test_a_note_number_raised_before_its_note_stays_on_the_note_line():
     Clustered on the baseline it was a line of its own, and the note lost the
     number that opens it.
     """
-    page = SourcePage(index=3, width=595.0, lines=[
+    page = PageModel(index=3, width=595.0, lines=[
         _sized("2", 76.5, 721.3, 6.0, x1=79.5),
         _sized("Biblical quotations herein follow the NKJV.", 90.7, 724.2, 8.0),
         _sized("3", 76.5, 731.2, 6.0, x1=79.5),
@@ -448,7 +448,7 @@ def test_a_note_number_raised_before_its_note_stays_on_the_note_line():
 
 
 def test_a_raised_number_behind_the_line_end_joins_it_at_the_right():
-    page = SourcePage(index=1, width=595.0, lines=[
+    page = PageModel(index=1, width=595.0, lines=[
         _sized("Following the division, Homullus took over", 72.0, 473.7, 10.0, x1=400.0),
         _sized("2", 401.0, 468.5, 7.0, x1=404.5),
     ])
@@ -457,7 +457,7 @@ def test_a_raised_number_behind_the_line_end_joins_it_at_the_right():
 
 def test_a_number_of_body_size_or_far_above_stays_a_line_of_its_own():
     """A folio over the text, a list number set in the text's own size."""
-    page = SourcePage(index=1, width=595.0, lines=[
+    page = PageModel(index=1, width=595.0, lines=[
         _sized("18", 72.0, 40.0, 8.0, x1=82.0),            # far above: a folio
         _sized("First line of the text on the page", 72.0, 60.0, 10.0),
         _sized("4", 60.0, 72.0, 10.0, x1=65.0),            # same size: not raised

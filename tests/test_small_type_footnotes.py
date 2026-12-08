@@ -11,7 +11,7 @@ sits at the bottom of the page. These tests lock that contract:
   * a definition running over the page break is reattached to its note.
 """
 
-from scriptor.page import Box, Line, Span, SourcePage, dumps
+from scriptor.page import Box, Line, Span, PageModel, dumps
 from scriptor.reflow.core import attach_continuations, main, parse_page
 from scriptor.reflow.footnotes import split_small_type_block
 from scriptor.reflow.textlines import reconstruct
@@ -27,7 +27,7 @@ def _frag(text, x0, baseline, size=9.0):
 # ----------------------------------------------------------------------
 
 def test_reconstruct_reports_the_dominant_size_per_printed_line():
-    page = SourcePage(index=1, width=300.0, height=400.0, lines=[
+    page = PageModel(index=1, width=300.0, height=400.0, lines=[
         _frag("Brottext in gewohnter Groesse.", 30, 50.0, size=9.0),
         _frag("1. Eine kleine Fussnote.", 30, 380.0, size=7.5),
     ])
@@ -38,7 +38,7 @@ def test_reconstruct_reports_the_dominant_size_per_printed_line():
 
 def test_reconstruct_size_is_char_weighted_within_a_printed_line():
     # A short bold 11pt word inside a 9pt line must not drag the line to 11.
-    page = SourcePage(index=1, width=300.0, height=400.0, lines=[
+    page = PageModel(index=1, width=300.0, height=400.0, lines=[
         _frag("Ein", 30, 50.0, size=11.0),
         _frag("langer Rest der gedruckten Zeile in neun Punkt.", 60, 50.2, size=9.0),
     ])
@@ -47,7 +47,7 @@ def test_reconstruct_size_is_char_weighted_within_a_printed_line():
 
 
 def test_passthrough_pages_have_no_sizes_to_offer():
-    page = SourcePage(index=1, lines=[Line(spans=[Span("nur Text")])])
+    page = PageModel(index=1, lines=[Line(spans=[Span("nur Text")])])
     r = reconstruct(page)
     assert not r.measured
     assert r.sizes == [None]
@@ -166,7 +166,7 @@ def test_attach_continuations_extends_the_last_note_of_the_previous_page():
 def test_small_type_footnotes_leave_the_running_text(tmp_path):
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
-    page = SourcePage(index=1, width=300.0, height=400.0, source="pymupdf", lines=[
+    page = PageModel(index=1, width=300.0, height=400.0, source="pymupdf", lines=[
         _frag("1", 30, 20.0),
         _frag("Der lange Satz des Brottextes zieht sich ueber die Zeile hin.4", 30, 50.0),
         _frag("Und hier endet der Absatz.", 30, 62.0),
@@ -176,7 +176,7 @@ def test_small_type_footnotes_leave_the_running_text(tmp_path):
     # A second numbered page. One printed reading no longer establishes a
     # numbering system (FitParams.min_attested), and a page without a label
     # reads as front matter, where footnotes are not rendered at all.
-    second = SourcePage(index=2, width=300.0, height=400.0, source="pymupdf", lines=[
+    second = PageModel(index=2, width=300.0, height=400.0, source="pymupdf", lines=[
         _frag("2", 30, 20.0),
         _frag("Die zweite Seite fuehrt den Text ohne Anmerkung weiter.", 30, 50.0),
     ])
@@ -212,7 +212,7 @@ _LIST_PAGE_LINES = [
 def test_a_numbered_list_on_a_measured_page_stays_body(tmp_path):
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
-    page = SourcePage(index=1, width=300.0, height=400.0, source="pymupdf", lines=[
+    page = PageModel(index=1, width=300.0, height=400.0, source="pymupdf", lines=[
         _frag(text, 30, 50.0 + 12.0 * i) for i, text in enumerate(_LIST_PAGE_LINES)
     ])
     (pages_dir / "00000001.json").write_text(dumps(page), encoding="utf-8")

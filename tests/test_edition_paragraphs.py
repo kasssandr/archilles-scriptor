@@ -7,7 +7,7 @@ into the notes; every "4. Nam sapiens retro semper" became a chapter; and the
 count in the margin stood in the text ("ab omni30 bus").
 """
 
-from scriptor.page import Box, Line, SourcePage, Span
+from scriptor.page import Box, Line, PageModel, Span
 from scriptor.reflow.core import Page, reconstruct_body
 from scriptor.reflow.footnotes import split_small_type_block
 from scriptor.reflow.textlines import reconstruct
@@ -91,7 +91,7 @@ def _edition_page(numbers_x0, *, step=5, first=30):
         if k % 5 == 3:
             lines.append(_frag(str(count), numbers_x0, y, x1=numbers_x0 + 9.5))
             count += step
-    return SourcePage(index=140, width=496.0, height=700.0, lines=lines)
+    return PageModel(index=140, width=496.0, height=700.0, lines=lines)
 
 
 def test_the_line_count_in_the_margin_goes_and_the_folio_stays():

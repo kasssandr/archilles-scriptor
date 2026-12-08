@@ -53,7 +53,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from scriptor.page import Line, SourcePage, loads
+from scriptor.page import Line, PageModel, loads
 
 IMAGE_DIR = "image"
 # The answers of a vision model, beside the readings (extract/ask.py).
@@ -86,7 +86,7 @@ REASON = "page-image-"
 PLACED = (REASON + "read", REASON + "agreed")
 
 
-def load(src_dir: str | Path) -> dict[int, SourcePage]:
+def load(src_dir: str | Path) -> dict[int, PageModel]:
     """The second readings of a page directory, by physical page."""
     folder = Path(src_dir) / IMAGE_DIR
     if not folder.is_dir():
@@ -171,7 +171,7 @@ def _word_glyphs(line: Line) -> list[tuple[str, list]]:
     return out
 
 
-def raised_marks(page: SourcePage) -> list[Mark]:
+def raised_marks(page: PageModel) -> list[Mark]:
     """The raised marks in the body lines of a page, in reading order."""
     body = _body_size(page.lines)
     marks: list[Mark] = []
@@ -391,7 +391,7 @@ class ImageWitness:
     asked: dict[int, list[Placement]] = field(default_factory=dict)
 
     @classmethod
-    def build(cls, images: dict[int, SourcePage],
+    def build(cls, images: dict[int, PageModel],
               pages: dict[int, tuple[list[int], str]],
               asked: dict[int, list[Placement]] | None = None) -> "ImageWitness":
         """``pages`` maps a physical page to (its note numbers, its layer text)."""

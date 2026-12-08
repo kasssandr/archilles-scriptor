@@ -2,7 +2,7 @@
 page in a PDF or a Word document and in the imprint of an EPUB. How the
 original is cited (``citation``), where the setting comes from, how its
 pages stand to the original's, and what became of the enrichments
-(``typeset.additions``).
+(``typeset.enrichments``).
 
 It is written in the language of the volume: German for a German text,
 English for every other, so that a reader finds it in the language of the
@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from scriptor.typeset import additions
+from scriptor.typeset.enrichments import kinds
 
 # How a setting that keeps the source's pages sets each of them, by profile,
 # and for the parallel text by its overrun form (``extended`` or ``extra``).
@@ -141,7 +141,7 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
     the lettered notes are in this file: ``footnotes`` at the foot of the
     page, or ``notes`` that open where they are cited."""
     de = language(lang) == "de"
-    what = additions.kinds(meta, "de" if de else "en")
+    what = kinds(meta, "de" if de else "en")
     e = meta.get("enrichments") or {}
     if not what:
         return ""
@@ -153,7 +153,7 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
         return (f" Reading edition: the {what} the study edition adds to the text are left out."
                 + (" Where the text is corrected, the corrected reading stands unmarked."
                    if e.get("other") else ""))
-    if not meta.get("additions"):
+    if not meta.get("lettered"):
         return ""
     what = what[0].upper() + what[1:]
     if de:

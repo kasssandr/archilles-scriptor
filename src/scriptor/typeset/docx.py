@@ -4,7 +4,7 @@ The text runs on, as in the EPUB and the flowing PDF; what it keeps is what
 a scholar cites by:
 
 * where a page of the source begins, its number stands in brackets in the
-  text, in a character style of its own (``Source page``) that can be found,
+  text, in a character style of its own (``Original page``) that can be found,
   shown or hidden at once, and a bookmark (``p_127``) leads there;
 * the notes are real footnotes with the numbers the source printed: Word
   counts them itself where the source counts on (and anew in every section
@@ -95,7 +95,7 @@ class DocxReport:
 
     def text(self) -> str:
         lines = [f"Written: {self.out}",
-                 f"Word: {self.pages} source pages marked, {self.notes} notes as footnotes"
+                 f"Word: {self.pages} pages of the original marked, {self.notes} notes as footnotes"
                  + (f" ({self.marked} with their printed mark)" if self.marked else "")
                  + (f", {self.lettered} enrichments as lettered footnotes" if self.lettered else "")
                  + (f", notes counted anew in {self.sections} sections" if self.sections > 1 else "")
@@ -171,7 +171,7 @@ class _Writer:
         # number: LibreOffice draws a bookmark around text as brackets of
         # its own, so that "[398]" would show as "[[398]]".
         return (f'<w:bookmarkStart w:id="{b}" w:name="{_x(name[:40])}"/><w:bookmarkEnd w:id="{b}"/>'
-                f'<w:r><w:rPr><w:rStyle w:val="SourcePage"/></w:rPr>{_t("[" + label + "]")}</w:r>'
+                f'<w:r><w:rPr><w:rStyle w:val="OriginalPage"/></w:rPr>{_t("[" + label + "]")}</w:r>'
                 f'<w:r>{_t(" ")}</w:r>')
 
     def noteref(self, nid: str) -> str:
@@ -185,8 +185,8 @@ class _Writer:
         fid = len(self.footnotes) + 1
         self.cited[nid] = fid
         printed = n["printed"]
-        own = n.get("added") or not self.counts(printed)
-        if n.get("added"):
+        own = n.get("enrichment") or not self.counts(printed)
+        if n.get("enrichment"):
             self.lettered += 1
         elif own:
             self.marked += 1
@@ -267,8 +267,8 @@ class _Writer:
                        if b.get("verse") and b.get("gap") == "stanza" else "")
                 self.para(self.runs(b["runs"]), style, gap)
                 first = True
-            elif t == "source":
-                self.para(self.runs(b["runs"]), "QuoteSource")
+            elif t == "attribution":
+                self.para(self.runs(b["runs"]), "QuoteAttribution")
                 first = True
             elif t == "item":
                 level = min(int(b.get("level", 0) or 0), 3)
@@ -431,7 +431,7 @@ def _styles(tag: str) -> str:
                '<w:sz w:val="22"/><w:szCs w:val="22"/>', extra="<w:qFormat/>")
         + para("Verse", "Verse", '<w:ind w:left="851" w:hanging="284"/><w:jc w:val="left"/>',
                based="Quote")
-        + para("QuoteSource", "Quote Source", '<w:spacing w:after="120"/><w:ind w:right="567" '
+        + para("QuoteAttribution", "Quote Attribution", '<w:spacing w:after="120"/><w:ind w:right="567" '
                'w:firstLine="0"/><w:jc w:val="right"/>', based="Quote")
         + para("ListParagraph", "List Paragraph", '<w:ind w:firstLine="0"/><w:jc w:val="left"/>')
         + para("Dedication", "Dedication", f'<w:spacing w:before="120"/>{plain}<w:jc w:val="center"/>')
@@ -446,7 +446,7 @@ def _styles(tag: str) -> str:
                '<w:sz w:val="20"/><w:szCs w:val="20"/>')
         + '<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/>'
           '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>'
-        + '<w:style w:type="character" w:customStyle="1" w:styleId="SourcePage"><w:name w:val="Source page"/>'
+        + '<w:style w:type="character" w:customStyle="1" w:styleId="OriginalPage"><w:name w:val="Original page"/>'
           '<w:rPr><w:i w:val="0"/><w:color w:val="6E6E6E"/><w:sz w:val="16"/><w:szCs w:val="16"/></w:rPr></w:style>'
         + '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>'
         + "".join(f'<w:{s} w:val="single" w:sz="4" w:space="0" w:color="777777"/>'
@@ -488,11 +488,11 @@ def _settings(tag: str) -> str:
 
 
 def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
-               note_style: str = "auto", added: str = "notes",
+               note_style: str = "auto", enrichments: str = "notes",
                note_form: str = "auto") -> DocxReport:
     """Write ``master`` as a Word document at ``out`` (see module doc)."""
     master, out = Path(master), Path(out)
-    model = document_model(master, flow=True, note_style=note_style, lang=lang, added=added,
+    model = document_model(master, flow=True, note_style=note_style, lang=lang, enrichments=enrichments,
                            note_form=note_form)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "en").split("-")[0]
@@ -508,8 +508,8 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
     w.para(f"<w:r>{_t(meta['title'])}</w:r>", "Title")
     if meta["author"]:
         w.para(f"<w:r>{_t(meta['author'])}</w:r>", "Author")
-    if meta.get("source"):
-        w.para(f"<w:r>{_t(meta['source'])}</w:r>", "Subtitle")
+    if meta.get("published_in"):
+        w.para(f"<w:r>{_t(meta['published_in'])}</w:r>", "Subtitle")
     w.page_break()
     for p in model.get("imprint", []):
         w.para(w.runs(p), "Imprint")
@@ -580,7 +580,7 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
             'xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/'
             f'XMLSchema-instance"><dc:title>{_x(meta["title"])}</dc:title>'
             + (f"<dc:creator>{_x(meta['author'])}</dc:creator>" if meta["author"] else "")
-            + (f"<dc:description>{_x(meta['source'])}</dc:description>" if meta.get("source") else "")
+            + (f"<dc:description>{_x(meta['published_in'])}</dc:description>" if meta.get("published_in") else "")
             + f"<dc:language>{_x(tag)}</dc:language>"
             f'<dcterms:created xsi:type="dcterms:W3CDTF">{now}</dcterms:created>'
             f'<dcterms:modified xsi:type="dcterms:W3CDTF">{now}</dcterms:modified>'
@@ -611,8 +611,8 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
 
 
 def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto",
-         added: str = "notes", note_form: str = "auto") -> int:
+         enrichments: str = "notes", note_form: str = "auto") -> int:
     out = out or Path.cwd() / f"{src.stem}.docx"
-    print(write_docx(src, out, lang=lang, note_style=note_style, added=added,
+    print(write_docx(src, out, lang=lang, note_style=note_style, enrichments=enrichments,
                      note_form=note_form).text())
     return 0

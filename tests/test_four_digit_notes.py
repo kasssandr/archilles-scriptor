@@ -15,7 +15,7 @@ read 53 false notes out of L'Empire chrétien and 16 out of Militarizing Men
 (A/B of 19.9.). A four-digit number opens a definition only where it
 continues the volume's own numbering.
 """
-from scriptor.page import Box, Line, SourcePage, Span, dumps
+from scriptor.page import Box, Line, PageModel, Span, dumps
 from scriptor.reflow.core import main, parse_page
 from scriptor.reflow.footnotes import continues, match_definition, split_small_type_block
 
@@ -90,7 +90,7 @@ def _page(index, label, body, notes):
     lines = [_frag(label, 30, 20.0)]
     lines += [_frag(t, 30, 50.0 + 12.0 * i) for i, t in enumerate(body)]
     lines += [_frag(t, 30, 300.0 + 10.0 * i, size=8.7) for i, t in enumerate(notes)]
-    return SourcePage(index=index, width=300.0, height=400.0, source="pymupdf", lines=lines)
+    return PageModel(index=index, width=300.0, height=400.0, source="pymupdf", lines=lines)
 
 
 def test_four_digit_notes_reach_the_master_as_notes(tmp_path):

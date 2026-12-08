@@ -110,7 +110,7 @@ note_style: after (905 after punctuation, 0 before, 72 beside a word)
 | `chunking_strategy` | How a retrieval consumer should cut the text: `basic` cuts semantically and may drop the apparatus; `scientific` keeps a footnote marker and its definition in one chunk. |
 | `pagination` | How far the page markers of this document can be trusted: which edge the volume paginates at, and the share of pages whose label something corroborated rather than merely asserted. Free text, meant to be read; the machine-readable form is the sidecar of §6.3. |
 | `note_style` | On which side of the punctuation the volume sets its note numbers (§4.3, Placement): `after`, `before` or `german` (both, by what the note concerns), then the count it was measured from. The first word is the value; a consumer that does not know it reads the anchors as they stand. Absent where the volume has too few anchors to tell. |
-| `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the source printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
+| `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the original printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
 | `enrichments` | The labels of the corrigenda and addenda the document adds to the text (§4.9), separated by semicolons: `enrichments: Engl. Ausg.; 1912; Nachtrag`. A label stands for every one that begins with it. Absent where the document adds none, or only translations, whose labels are known. |
 | `structure` | How the producer read the volume's division: how many depths, which depth carries the chapters, how many headings and where they came from. Free text, meant to be read; the machine-readable form is the sidecar of §6.5. |
 
@@ -230,7 +230,7 @@ form throughout lets a reader proofing the document, or its translation, see
 every anchor the same way; consumers MUST NOT rely on it, since a hand-edited
 master may depart from it.
 
-**Placement.** An anchor stands on the side of the punctuation the source set
+**Placement.** An anchor stands on the side of the punctuation the original set
 its number on: `the end. [^5]` where the print has *end.⁵*, `la fin [^5].`
 where it has *fin⁵.* A producer does not move it to a house style; the
 convention the volume follows is declared in `note_style` (§4.1), measured
@@ -311,7 +311,7 @@ heading, `#` to `######`.
   Its true depth is carried by the structure sidecar (§6.5); a consumer reading
   the document alone reads it as the sixth depth, and one comparing heading
   texts SHOULD disregard an emphasis around the whole of the text.
-- A producer MUST NOT insert a heading whose words the source does not print at
+- A producer MUST NOT insert a heading whose words the original does not print at
   that place, and MUST NOT remove a line that prints a heading's title. A
   running head that repeats a title is furniture and may go; the heading it
   repeats stays. Where the producer cannot tell the two apart, the line stays
@@ -436,7 +436,7 @@ and whose loss invalidates nothing.
 The volume, the page, the occurrence and the note are invariant under
 translation (§7); the wording is not. A consumer holding a translated document
 resolves the page and the note and treats the wording as belonging to the
-source.
+original.
 
 ### 4.8 Images
 
@@ -450,15 +450,15 @@ the document. A consumer looks for it beside the document, then in a folder
 An image is not text. A consumer that indexes or translates text MUST NOT
 take the file name for words, and a translation keeps the line as it stands.
 
-An image in front of the first page marker belongs to the source's first,
+An image in front of the first page marker belongs to the original's first,
 unnumbered page, which in a book is its title page: it is that page, shown.
 It opens the document, the first line after the metadata block, and the title
 page transcribed follows it: the title, then its paragraphs. The
 transcription remains the text a consumer searches and reads aloud. A setting of the document
-(`scriptor typeset`) sets the image as page I, and the next page of the source
+(`scriptor typeset`) sets the image as page I, and the next page of the original
 on its verso where that page is a verso (II, 2); before a recto page (1, 197)
 the title page gets a verso of its own, so that recto and verso stay those of
-the source.
+the original.
 
 ### 4.9 Enrichments
 
@@ -601,7 +601,7 @@ and still cite half its text as a page it is not on, where the numbers it
 witnessed stop. Sidecars written before the field existed lack it; a consumer MUST
 read its absence as unknown, never as zero.
 
-`pages[].pos` is the channel for the physical page: the ordinal, in the source,
+`pages[].pos` is the channel for the physical page: the ordinal, in the original,
 of the page whose label the marker prints. The document carries no marker of
 its own for it, by design — the marker is the citation address, and there is
 one. Consumers wanting the physical page SHOULD take it from here and MUST NOT
@@ -951,7 +951,7 @@ says how to recognise them. Additive in that sense: nothing an older consumer
 relies on is redefined, and no document written before is rewritten.
 While it was a draft, 0.7.0 also gained the `note_style` and `note_form`
 fields (§4.1) and the rule for where an anchor stands against the punctuation
-(§4.3, Placement): as the source set it, which is what the reference producer
+(§4.3, Placement): as the original set it, which is what the reference producer
 has always written. Additive: the fields are optional, and the rule names a
 practice, not a change. It gained the `enrichments` field (§4.1) and the
 enrichments of §4.9 as well. Additive: the brackets were text before and
@@ -961,15 +961,16 @@ It states, too, that a consumer keeps the lines of the front matter (§4.4),
 which the reference producer has always written line by line and its
 typesetter has always set so.
 
-0.8.0 renames two things and changes no syntax. The copy with the flags is
-the *proof*, as publishing calls the copy that is checked and corrected, and
-is written as `book.proof.md`; until 0.8.0 it was the *review copy*,
-`book.review.md`, which publishing reads as a copy sent to reviewers. A
-consumer that reads the proof SHOULD also accept `book.review.md` in a set
-written before 0.8.0. `book.translate.md` is the *source text*, the term of
-translation studies for the text a translation is made from; until 0.8.0 it
-was the *translation profile*. The file keeps its name. The text with its
-enrichments is the *study edition* and the text without them the *reading
+0.8.0 changes names, not syntax. The printed text a document is made from is
+the *original* throughout; earlier versions also called it the source. The
+copy with the flags is the *proof*, as publishing calls the copy that is
+checked and corrected, and is written as `book.proof.md`; until 0.8.0 it was
+the *review copy*, `book.review.md`, which publishing reads as a copy sent to
+reviewers. A consumer that reads the proof SHOULD also accept `book.review.md`
+in a set written before 0.8.0. `book.translate.md` is the *source text*, the
+term of translation studies for the text a translation is made from; until
+0.8.0 it was the *translation profile*. The file keeps its name. The text with
+its enrichments is the *study edition* and the text without them the *reading
 edition* (§4.9), as publishing distinguishes them; until 0.8.0 they were
 versions.
 

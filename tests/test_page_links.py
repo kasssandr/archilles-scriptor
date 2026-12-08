@@ -14,11 +14,11 @@ string that is not a page).
 
 import json
 
-from scriptor.page import Box, Line, Link, SourcePage, Span, dumps, loads
+from scriptor.page import Box, Line, Link, PageModel, Span, dumps, loads
 
 
 def _page(**kw):
-    return SourcePage(index=1, lines=[Line(spans=[Span("Text")])], **kw)
+    return PageModel(index=1, lines=[Line(spans=[Span("Text")])], **kw)
 
 
 def test_a_link_carries_where_it_sits_and_where_it_goes():
@@ -57,7 +57,7 @@ def _line(text, y, x0=20.0, x1=200.0):
 
 def test_a_link_over_a_whole_entry_yields_the_whole_entry():
     # Libros links each contents entry once, number included.
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0, height=400.0,
         lines=[_line("Kapitel 1 .......... 31", 100),
                _line("Kapitel 2 .......... 47", 120)],
@@ -71,7 +71,7 @@ def test_the_rightmost_link_of_a_line_is_the_page_reference():
     # printed page -- all at the same target. Only the last is the reference,
     # and taking the chapter number would have every opening claim page 1.
     box = Box(20.0, 91.0, 200.0, 102.0)
-    page = SourcePage(
+    page = PageModel(
         index=1, width=442.0, height=400.0,
         lines=[Line(spans=[Span("1.", box=Box(21.0, 92.0, 28.0, 101.0)),
                            Span("The Greek Reception",
@@ -87,7 +87,7 @@ def test_the_rightmost_link_of_a_line_is_the_page_reference():
 
 def test_the_line_with_the_largest_overlap_wins():
     # Link rectangles are drawn generously and often reach into the line above.
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0, height=400.0,
         lines=[_line("Kapitel 1 .......... 31", 100),
                _line("Kapitel 2 .......... 47", 112)],
@@ -97,7 +97,7 @@ def test_the_line_with_the_largest_overlap_wins():
 
 
 def test_a_link_over_nothing_is_dropped():
-    page = SourcePage(
+    page = PageModel(
         index=1, width=300.0, height=400.0,
         lines=[_line("Kapitel 1 .......... 31", 100)],
         links=[Link(box=Box(20.0, 300.0, 200.0, 320.0), target=51)],
@@ -106,6 +106,6 @@ def test_a_link_over_nothing_is_dropped():
 
 
 def test_a_page_without_geometry_pairs_nothing():
-    page = SourcePage(index=1, lines=[Line(spans=[Span("Kapitel 1 ... 31")])],
+    page = PageModel(index=1, lines=[Line(spans=[Span("Kapitel 1 ... 31")])],
                       links=[Link(box=Box(0.0, 0.0, 9.0, 9.0), target=5)])
     assert linked_lines(page) == []

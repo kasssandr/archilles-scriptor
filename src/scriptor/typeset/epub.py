@@ -46,7 +46,7 @@ blockquote { margin: 0.8em 1.5em 0.8em 1.5em; font-size: 0.95em; }
 blockquote p { text-indent: 0; }
 blockquote.verse p { text-align: left; padding-left: 1.2em; text-indent: -1.2em; }
 blockquote.verse p.stanza { margin-top: 0.6em; }
-blockquote p.source { text-align: right; padding-left: 0; text-indent: 0; margin-top: 0.2em; }
+blockquote p.attribution { text-align: right; padding-left: 0; text-indent: 0; margin-top: 0.2em; }
 ul { margin: 0.6em 0; padding-left: 1.4em; }
 table { border-collapse: collapse; margin: 0.8em auto; font-size: 0.9em; }
 th, td { border: 1px solid #777; padding: 0.15em 0.4em; text-align: left; vertical-align: top; }
@@ -88,7 +88,7 @@ class EpubReport:
 
     def text(self) -> str:
         lines = [f"Written: {self.out}",
-                 f"EPUB 3: {self.chapters} chapters, {self.pages} source pages in the page list, "
+                 f"EPUB 3: {self.chapters} chapters, {self.pages} pages of the original in the page list, "
                  f"{self.notes} notes as pop-ups, {self.images} images"]
         if self.missing_images:
             lines.append("Images not found (left out): " + ", ".join(self.missing_images))
@@ -215,7 +215,7 @@ class _Writer:
         first_para = True
         for b in blocks:
             t = b["t"]
-            if t not in ("quote", "source"):
+            if t not in ("quote", "attribution"):
                 close_quote()
             if t != "item":
                 close_items()
@@ -237,8 +237,8 @@ class _Writer:
                 if b.get("verse") and b.get("gap") == "stanza":
                     cls = ' class="stanza"'
                 quote.append(f"<p{cls}>{self.runs(b['runs'])}</p>")
-            elif t == "source":
-                quote.append(f'<p class="source">{self.runs(b["runs"])}</p>')
+            elif t == "attribution":
+                quote.append(f'<p class="attribution">{self.runs(b["runs"])}</p>')
             elif t == "item":
                 pad = f' style="margin-left:{1.2 * b.get("level", 0):.1f}em"' if b.get("level") else ""
                 items.append(f"<li{pad}>{self.runs(b['runs'])}</li>")
@@ -305,7 +305,7 @@ def _page(title: str, lang: str, body: str) -> str:
 
 def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
                cover: str | Path | None = None, note_style: str = "auto",
-               added: str = "notes", note_form: str = "auto") -> EpubReport:
+               enrichments: str = "notes", note_form: str = "auto") -> EpubReport:
     """Write ``master`` as an EPUB 3 at ``out`` (see module doc).
 
     ``cover``, an image such as a library's cover.jpg, becomes the book's
@@ -313,7 +313,7 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     """
     master, out = Path(master), Path(out)
     cover = Path(cover) if cover and Path(cover).is_file() else None
-    model = document_model(master, flow=True, note_style=note_style, lang=lang, added=added,
+    model = document_model(master, flow=True, note_style=note_style, lang=lang, enrichments=enrichments,
                            note_form=note_form)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "de").split("-")[0]
@@ -331,8 +331,8 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     if meta["author"]:
         parts.append(f'<p class="author">{_e(meta["author"])}</p>')
     parts.append(f'<p class="title">{_e(meta["title"])}</p>')
-    if meta.get("source"):
-        parts.append(f"<p><i>{_e(meta['source'])}</i></p>")
+    if meta.get("published_in"):
+        parts.append(f"<p><i>{_e(meta['published_in'])}</i></p>")
     w.emit(f'<section class="titlepage" epub:type="titlepage">{"".join(parts)}</section>')
     title_file = w.cur["file"]
     imprint = "".join(f"<p>{w.runs(p)}</p>" for p in model.get("imprint", []))
@@ -407,7 +407,7 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
         manifest.append(f'<item id="img{k}" href="{href}" '
                         f'media-type="{media.get(src.suffix.lower(), "image/jpeg")}"{prop}/>')
     creator = f"<dc:creator>{_e(meta['author'])}</dc:creator>" if meta["author"] else ""
-    source = f"<dc:source>{_e(meta['source'])}</dc:source>" if meta.get("source") else ""
+    source = f"<dc:source>{_e(meta['published_in'])}</dc:source>" if meta.get("published_in") else ""
     opf = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" '
            f'xml:lang="{lang}">\n<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
@@ -442,8 +442,8 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
 
 
 def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto",
-         added: str = "notes", note_form: str = "auto") -> int:
+         enrichments: str = "notes", note_form: str = "auto") -> int:
     out = out or Path.cwd() / f"{src.stem}.epub"
-    print(write_epub(src, out, lang=lang, note_style=note_style, added=added,
+    print(write_epub(src, out, lang=lang, note_style=note_style, enrichments=enrichments,
                      note_form=note_form).text())
     return 0
