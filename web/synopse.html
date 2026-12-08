@@ -143,7 +143,7 @@ label.slot.done { border-style: solid; border-color: var(--accent); }
   <div class="mark">Synopse<i id="what"></i></div>
   <div class="turn">
     <button id="prev" type="button" aria-label="Vorige Seite">‹</button>
-    <input id="jump" type="text" inputmode="text" aria-label="Seite der Vorlage" autocomplete="off">
+    <input id="jump" type="text" inputmode="text" aria-label="Seite des Originals" autocomplete="off">
     <button id="next" type="button" aria-label="Nächste Seite">›</button>
     <button id="back" type="button" hidden>Zurück</button>
   </div>
@@ -166,14 +166,14 @@ label.slot.done { border-style: solid; border-color: var(--accent); }
 <section id="start">
   <div class="intro">
     <h1>Original und Übersetzung, Seite für Seite</h1>
-    <p>Links liegt die Seite der Vorlage, rechts ihre Übersetzung, so lang, wie sie sein muss.
-      Geblättert wird nach den gedruckten Seitenzahlen: Wer S. 138 aufschlägt, sieht beide Fassungen
-      von S. 138. Die Dateien bleiben auf diesem Gerät; nichts wird hochgeladen.</p>
+    <p>Links liegt die Seite des Originals, rechts ihre Übersetzung, so lang, wie sie sein muss.
+      Geblättert wird nach den gedruckten Seitenzahlen: Wer S. 138 aufschlägt, sieht Original und
+      Übersetzung von S. 138. Die Dateien bleiben auf diesem Gerät; nichts wird hochgeladen.</p>
     <div class="slots">
       <label class="slot" id="slotOrig">
         <span class="k">Links</span>
         <span class="t">Das Original</span>
-        <span class="h">Das PDF der Vorlage, so wie es vorliegt.</span>
+        <span class="h">Das PDF des Originals, so wie es vorliegt.</span>
         <span class="f" id="nameOrig"></span>
         <input id="fileOrig" type="file" accept="application/pdf,.pdf">
       </label>
@@ -283,7 +283,9 @@ async function prepare() {
   let pairs = null;
   try {
     const meta = await S.tr.getMetadata();
-    const raw = meta && meta.info && meta.info.Custom && meta.info.Custom.ScriptorSourcePages;
+    // ScriptorOriginalPages since format 0.8.0; ScriptorSourcePages in a setting made before.
+    const custom = meta && meta.info && meta.info.Custom;
+    const raw = custom && (custom.ScriptorOriginalPages || custom.ScriptorSourcePages);
     if (raw) pairs = JSON.parse(raw);
   } catch (e) { pairs = null; }
   if (Array.isArray(pairs) && pairs.length) {
