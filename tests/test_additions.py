@@ -160,7 +160,7 @@ def test_corrigenda_join_the_lettered_series_with_their_label(tmp_path):
     assert model["meta"]["enrichments"] == {"mode": "notes", "translations": 2, "other": 6}
 
 
-def test_the_reading_version_leaves_them_all_out(tmp_path):
+def test_the_reading_edition_leaves_them_all_out(tmp_path):
     model = document_model(_master(tmp_path, ENRICHED), added="none")
     assert not _notes_of(model)
     para = _texts(model, "para")[0]
@@ -199,13 +199,13 @@ def test_the_colophon_speaks_the_language_of_the_volume():
 
     model = {"meta": {"master": "a.md", "lang": "fr", "format_version": "0.7.0", "flow": False},
              "blocks": []}
-    assert colophon.pdf(model, "reference").startswith("Set anew from the Scriptor master “a.md”")
+    assert colophon.pdf(model, "page_for_page").startswith("Set anew from the Scriptor master “a.md”")
     model["meta"]["lang"] = "de-AT"
     assert colophon.pdf(model, "extra").startswith("Neusatz aus dem Scriptor-Master „a.md“")
     assert "Zusatzseite (50a, 50b)" in colophon.pdf(model, "extra")
     model["meta"]["flow"] = True
-    assert "am Rand, und ein Strich" in colophon.pdf(model, "reference", marks="margin")
-    assert "in eckigen Klammern im Text" in colophon.pdf(model, "reference")
+    assert "am Rand, und ein Strich" in colophon.pdf(model, "page_for_page", marks="margin")
+    assert "in eckigen Klammern im Text" in colophon.pdf(model, "page_for_page")
     assert colophon.docx(model, "en").startswith("Set as a Word document")
 
 

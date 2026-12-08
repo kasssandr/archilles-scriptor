@@ -793,7 +793,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     enrichments go, translations and the corrigenda the document declares
     (``additions``): ``notes`` gives them a lettered series of their own,
     short ones kept in the text; ``inline`` leaves them all where the master
-    has them; ``none`` leaves them out, for the reading version. ``note_form``
+    has them; ``none`` leaves them out, for the reading edition. ``note_form``
     says how the numbers are printed, raised or raised with a bracket
     (``notestyle.resolve_form``).
     """

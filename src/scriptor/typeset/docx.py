@@ -10,7 +10,7 @@ a scholar cites by:
   counts them itself where the source counts on (and anew in every section
   where the source begins again from 1), and a note the source numbers
   otherwise -- an asterisk, a gap, a bracket -- keeps its printed mark;
-* the enrichments, in the study version, are footnotes lettered a, b, c
+* the enrichments, in the study edition, are footnotes lettered a, b, c
   through the volume, beside the author's numbered ones at the foot of the
   page;
 * headings carry Word's own heading styles, so that the navigation pane, a

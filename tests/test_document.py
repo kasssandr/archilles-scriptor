@@ -532,7 +532,7 @@ def test_the_last_section_reaches_to_the_end_of_the_master(tmp_path):
 
 def test_a_master_before_0_7_puts_a_heading_on_the_page_of_the_marker_behind_it(tmp_path):
     master = _bundle(tmp_path, body=SECTION_BODY_06, sidecar=_sidecar(SECTION_PAGES))
-    text = master.read_text(encoding="utf-8").replace("format_version: 0.7.0",
+    text = master.read_text(encoding="utf-8").replace("format_version: 0.8.0",
                                                       "format_version: 0.6.0")
     master.write_text(text, encoding="utf-8")
     b = load_bundle(master)

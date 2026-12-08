@@ -1,19 +1,20 @@
 """``scriptor typeset``: a prepared document set again as a PDF, page for page.
 
-Every printed page of the source keeps its address. In the ``reference``
+Every printed page of the source keeps its address. In the ``page_for_page``
 profile each source page is set on a page of its own; where a page needs more
 room -- a translation runs longer than its original -- it runs on to a second
 page, and the two are labelled ``50a`` and ``50b`` instead of pushing the
 rest of the volume out of step. In the ``tablet`` profile each source page is
 set on two pages in larger type, ``a`` on the left and ``b`` on the right of a
 tablet held sideways; a page that needs more takes four, never three, so that
-``a`` stays left. In the ``synopse`` profile each source page is set on a
+``a`` stays left. In the ``parallel`` profile (a parallel text, in German a
+*Synopse*) each source page is set on a
 page for the screen, read beside the original's page, never printed. Where it
 needs more room than the original's, it has two forms (``OVERRUNS``): the
 ``extended`` page runs as long as it needs, exactly one page for every page of
 the source; the ``extra`` page has the size of the original's and runs on to an
 extra page, ``50a`` and ``50b``, beside which the original's page stands
-again. Given the original's PDF (``original``), the synopse becomes one file
+again. Given the original's PDF (``original``), the parallel text becomes one file
 of spreads: the original's page on the left, the translation's on the right,
 for any PDF viewer that shows two pages at a time, offline.
 
@@ -48,11 +49,11 @@ from scriptor.typeset.model import document_model
 
 TEMPLATE = Path(__file__).with_name("template.typ")
 
-# Sizes in millimetres and points. The reference page is a scholarly octavo;
+# Sizes in millimetres and points. The page-for-page page is a scholarly octavo;
 # the tablet page is half of a tablet held sideways (two of them side by side
 # make 3:2), with even margins because a/b pages have no binding.
 PROFILES: dict[str, dict] = {
-    "reference": {
+    "page_for_page": {
         "per_page": 1, "width": 150, "height": 225,
         "top": 20, "bottom": 24, "inside": 22, "outside": 18,
         "size": 10.5, "min_size": 9.0, "note": 8.5, "folio": 8.5,
@@ -66,7 +67,7 @@ PROFILES: dict[str, dict] = {
     },
     # Half a tablet held sideways, beside the original; the height follows
     # the page's text, so the size need not be fitted.
-    "synopse": {
+    "parallel": {
         "per_page": 1, "width": 120, "height": None, "auto_height": True,
         "top": 10, "bottom": 12, "inside": 10, "outside": 10,
         "size": 11.5, "min_size": 11.5, "note": 9.5, "folio": 8.5,
@@ -77,7 +78,9 @@ PROFILES: dict[str, dict] = {
         "extra": {"min_size": 10.0, "ratio": 1.5},
     },
 }
-# The forms of a synopse page that needs more room than the original's.
+# The profiles' names until 2026-12, still understood.
+ALIASES = {"reference": "page_for_page", "synopse": "parallel"}
+# The forms of a parallel-text page that needs more room than the original's.
 OVERRUNS = ("extended", "extra")
 FONTS = ["Libertinus Serif", "New Computer Modern"]
 # The share of source pages that may run over (and be split a/b) once the
@@ -96,14 +99,14 @@ class Report:
     pages: int = 0                       # physical pages of the PDF
     source_pages: int = 0                # page markers set
     overflow: list[str] = field(default_factory=list)   # labels that ran over
-    profile: str = "reference"
+    profile: str = "page_for_page"
     size: float = 0.0                    # the type size chosen for the volume
     tried: list[tuple[float, float]] = field(default_factory=list)  # (size, share)
     flow: bool = False                   # set without the source's pages
     missing_images: list[str] = field(default_factory=list)  # named, not found, left out
     note_style: dict | None = None       # {"original": …, "set": …} (scriptor.notestyle)
     note_form: dict | None = None        # {"original": …, "set": …} (notestyle.resolve_form)
-    overrun: str = ""                    # the synopse's form: extended or extra (OVERRUNS)
+    overrun: str = ""                    # the parallel text's form: extended or extra (OVERRUNS)
     additions: int = 0                   # enrichments set as lettered notes
 
     @property
@@ -223,7 +226,7 @@ def _to_roman(n: int) -> str:
 
 
 def _beside(front: list[str], marks: list[dict], total: int) -> list[tuple[str, int]]:
-    """For every page of a synopse setting, the page of the original it
+    """For every page of a parallel-text setting, the page of the original it
     stands beside: its label and which occurrence of that label it is (the
     second "1" is the second "1"). A page of the front matter stands beside
     the original's page of its own label; a page of the text beside the page
@@ -243,7 +246,7 @@ def _beside(front: list[str], marks: list[dict], total: int) -> list[tuple[str, 
 
 def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
                    original: Path) -> None:
-    """Put the original's page in front of every page of a synopse setting,
+    """Put the original's page in front of every page of a parallel-text setting,
     so that a viewer showing two pages at a time shows them side by side;
     ``keys`` says which page that is (``_beside``).
 
@@ -319,7 +322,7 @@ def _source_pages(master: Path, sidecar: str | Path | None) -> list[list]:
             if p.get("label") is not None and p.get("pos") is not None]
 
 
-def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
+def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page", *,
             size: float | None = None, title_page: bool = True,
             lang: str | None = None, flow: bool = False, marks: str = "inline",
             source_pages: str | Path | None = None,
@@ -347,21 +350,22 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     numbers raised or raised with a bracket, by default as the original does.
     ``running_heads`` sets the
     volume's title and the chapter at the head of the page, where the profile
-    has room for them. ``overrun`` is the synopse's form where a page needs
+    has room for them. ``overrun`` is the parallel text's form where a page needs
     more room than the original's (``OVERRUNS``).
     """
     import pypdf
 
+    profile = ALIASES.get(profile, profile)
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r} (known: {', '.join(PROFILES)})")
     if original is not None and (flow or not PROFILES[profile].get("auto_height")):
-        raise ValueError("an original goes along only with the synopse profile")
+        raise ValueError("an original goes along only with the parallel profile")
     if marks not in ("inline", "margin"):
         raise ValueError(f"unknown marks {marks!r} (known: inline, margin)")
     if overrun not in OVERRUNS:
         raise ValueError(f"unknown overrun {overrun!r} (known: {', '.join(OVERRUNS)})")
-    if overrun != "extended" and (profile != "synopse" or flow):
-        raise ValueError("an extra page goes along only with the synopse profile, not flowing")
+    if overrun != "extended" and (profile != "parallel" or flow):
+        raise ValueError("an extra page goes along only with the parallel profile, not flowing")
     master, out = Path(master), Path(out)
     pairs = _source_pages(master, source_pages)
     model = document_model(master, flow=flow, note_style=note_style, lang=lang, added=added,
@@ -376,7 +380,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
     if lang:
         model["meta"]["lang"] = lang
     model["citation"] = colophon.citation(model["meta"].get("original"), model["meta"].get("lang"))
-    model["provenance"] = colophon.pdf(model, overrun if profile == "synopse" else profile, marks)
+    model["provenance"] = colophon.pdf(model, overrun if profile == "parallel" else profile, marks)
 
     tried: list[tuple[float, float]] = []
     candidates = [size] if size is not None else []
@@ -456,7 +460,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "reference", *,
                   note_style=model["meta"].get("note_style"),
                   note_form=model["meta"].get("note_form"),
                   additions=model["meta"].get("additions", 0),
-                  overrun=overrun if profile == "synopse" else "")
+                  overrun=overrun if profile == "parallel" else "")
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,

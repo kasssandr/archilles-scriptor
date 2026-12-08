@@ -44,7 +44,7 @@ def evaluate_file(truth_path: Path, candidate_path: Path, adapter: str) -> Volum
 
 def _adapter_for(path: Path) -> str:
     name = path.name
-    return "prepared" if (name.endswith(".review.md") or name.endswith(".prepared.md")) else "plain"
+    return "prepared" if (name.endswith((".proof.md", ".review.md", ".prepared.md"))) else "plain"
 
 
 def evaluate_suite(golden_dirs: list[Path], outputs_dir: Path) -> list[VolumeReport]:

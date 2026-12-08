@@ -55,7 +55,7 @@ EXPECT_KEYS = {"notes", "synthetic_anchors", "pages", "headings"}
 LABEL_KEY = re.compile(r"([a-z]+)_labels\Z")
 # Every file a reflow writes beside <name>.md, in the order the report names them.
 SIDECARS = (
-    ".review.md", ".md.notes.json", ".md.structure.json", ".md.structure.txt",
+    ".proof.md", ".review.md", ".md.notes.json", ".md.structure.json", ".md.structure.txt",
     ".md.pagination.json", ".md.pagination.txt", ".md.audit.txt",
     ".md.decisions.txt",
 )

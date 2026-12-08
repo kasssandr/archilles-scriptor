@@ -1,6 +1,6 @@
 # The Prepared Document Format
 
-**Version 0.7.0 · 2026-12-07 · MIT**
+**Version 0.8.0 · 2026-12-08 · MIT**
 
 This specification defines the *prepared document*: a scholarly text converted
 to plain Markdown in which the scholarly apparatus — footnotes, printed page
@@ -35,10 +35,10 @@ not:
 2. **The footnote as anchored evidence.** Every footnote is a standard Pandoc
    footnote whose marker sits at the sentence that cites it.
 3. **Honesty about uncertainty.** Where the conversion could not decide
-   something, the doubt is recorded — in a review copy and in sidecar files —
+   something, the doubt is recorded — in a proof and in sidecar files —
    instead of being resolved by a silent guess.
 
-In scope: the deliverable Markdown, the review copy, the sidecar files, the
+In scope: the deliverable Markdown, the proof, the sidecar files, the
 do-not-translate convention, citation spans, robustness under user edits, and
 documented mappings to TEI and XLIFF. Out of scope: how a producer arrives at
 the prepared document (OCR backends, reflow heuristics, extraction quality) —
@@ -59,14 +59,14 @@ For a deliverable named `book.md`, the full set is:
 | File | Role | Required |
 |---|---|---|
 | `book.md` | **Deliverable.** Clean Pandoc Markdown, never carries flags. | yes |
-| `book.review.md` | **Review copy.** Same text plus inline uncertainty flags. | if uncertainty exists |
+| `book.proof.md` | **Proof.** Same text plus inline uncertainty flags. | if uncertainty exists |
 | `book.md.audit.txt` | **Audit sidecar.** One block per uncertain footnote: page, class, candidates, reasons; plus a run summary. | if uncertainty exists |
 | `book.md.decisions.txt` | **Decision sidecar.** The still-open choices, one checkbox line per candidate. | if open choices exist |
 | `book.md.pagination.json`, `.txt` | **Pagination sidecar.** Where every page label came from (§6.3). | if pages carry markers |
 | `book.md.structure.json`, `.txt` | **Structure sidecar.** The volume's division as the producer read it (§6.5). | if headings are marked |
 | `book.md.notes.json` | **Notes sidecar.** The printed number, page and collection behind every `[^N]` (§6.6). | if the document has footnotes |
-| `book.translate.md` | **Translation profile.** Deliverable with `<dnt>` protection applied. | on demand |
-| `book.translate.briefing.txt` | **Briefing sidecar.** Instructions for the translating model. | with the translation profile |
+| `book.translate.md` | **Source text.** The deliverable made ready for translation, with `<dnt>` protection applied. | on demand |
+| `book.translate.briefing.txt` | **Briefing sidecar.** Instructions for the translating model. | with the source text |
 
 The deliverable is self-contained: a consumer that reads nothing but `book.md`
 MUST still get a valid, complete document. Sidecars add information; they never
@@ -96,7 +96,7 @@ text:
 
 ```yaml
 ---
-format_version: 0.7.0
+format_version: 0.8.0
 chunking_strategy: scientific
 pagination: bottom edge, 95% of pages attested
 structure: 3 levels, chapters on level 1, 48 headings (45 contents, 3 numbering)
@@ -320,7 +320,7 @@ heading, `#` to `######`.
 - The rebuilt table of contents (treatment below) lists every entry with its
   printed designator; entries link to the page anchors of §4.2.
   **(Reserved)** A heading MAY carry a Pandoc identifier `{#…}`; consumers
-  MUST ignore an identifier they do not use, and the translation profile MUST
+  MUST ignore an identifier they do not use, and the source text MUST
   carry it over unchanged.
 
 **Regions.** Beyond running prose, a prepared document treats regions
@@ -394,7 +394,7 @@ further chapters marks those chapters `main` again.
 
 ### 4.5 Escaping
 
-Literal `*` and `_` in the source text are backslash-escaped, so that OCR
+Literal `*` and `_` in the original's text are backslash-escaped, so that OCR
 artefacts can never toggle Markdown emphasis and silently swallow characters.
 A paragraph whose text opens with `#` followed by a blank has that hash
 escaped (`\#`), so that it is never read as a heading.
@@ -405,7 +405,7 @@ sets itself is the one around a heading below the sixth depth (§4.4).
 ### 4.6 The deliverable guarantee
 
 The deliverable MUST NOT contain uncertainty flags (§5) or unresolved
-placeholder syntax of any kind. Doubt is expressed in the review copy and the
+placeholder syntax of any kind. Doubt is expressed in the proof and the
 sidecars — never in the deliverable, whose contract is: *always translatable,
 always chunkable, always valid Pandoc* (“strip and pass”). An unresolved
 footnote appears in the deliverable as a hanging reference (§4.3), which is
@@ -487,15 +487,15 @@ also be a block of its own, such as a line a later edition adds to a list.
 
 The enrichments are text: a consumer that does not know this section reads
 them as the brackets they are, and §4.6 applies. A document that carries them
-is a *study version*; a setting of it MAY leave them out, which gives the
-*reading version*, set them as a series of notes of their own, or leave them
+is a *study edition*; a setting of it MAY leave them out, which gives the
+*reading edition*, set them as a series of notes of their own, or leave them
 in the text (`scriptor typeset` and `scriptor epub`, `--enrichments`). A
 setting that leaves them out says so, and says that a corrected reading then
 stands in the text unmarked.
 
-## 5. Confidence flags (review copy only)
+## 5. Confidence flags (proof only)
 
-The review copy is the deliverable text plus inline flags at the exact
+The proof is the deliverable text plus inline flags at the exact
 positions where the producer was uncertain. Flag syntax (chosen so that
 `\[\?\??FN:` is greppable and cannot collide with `[^N]` or `[p. …]`):
 
@@ -515,7 +515,7 @@ positions where the producer was uncertain. Flag syntax (chosen so that
 - `[?ital]` before an emphasis span is **(reserved)** for uncertain italics.
 - Flags MUST be removable by deleting the bracketed expression (plus one
   optional preceding space); what remains MUST be the deliverable text. This
-  is the strip-and-pass property, and it is what makes the review copy safe to
+  is the strip-and-pass property, and it is what makes the proof safe to
   hand to any Pandoc-speaking tool after manual cleanup.
 
 ## 6. Sidecars
@@ -720,7 +720,7 @@ A note is addressed by `anchor` and `number` (§4.7); for an endnote,
 
 ## 7. The do-not-translate convention (`<dnt>`)
 
-The translation profile protects text that must survive machine translation
+The source text protects text that must survive machine translation
 verbatim — bibliographic references, work titles, URLs — with one marker pair:
 
 ```
@@ -785,11 +785,11 @@ A recognised reference is marked with a Pandoc bracketed span that keeps the
   reference resolved against the book's own bibliography with certainty.
   Resolution is book-internal: `ref` never points outside the document set.
 - Unresolved or uncertain candidates are **never** marked in the deliverable —
-  the text stays untouched, and the doubt appears as a flag in the review copy
+  the text stays untouched, and the doubt appears as a flag in the proof
   (`[?CIT:…]`, grammar analogous to §5) and as a record in the sidecar. A
   reference the bibliography does not know remains prose, not markup. The
   deliverable guarantee (§4.6) applies unchanged.
-- The translation profile MUST protect `.cit` spans of type `r4` as `<dnt>`
+- The source text MUST protect `.cit` spans of type `r4` as `<dnt>`
   (a primary-source reference is never translated) and SHOULD protect the
   span content of type `r3`.
 
@@ -961,6 +961,18 @@ It states, too, that a consumer keeps the lines of the front matter (§4.4),
 which the reference producer has always written line by line and its
 typesetter has always set so.
 
+0.8.0 renames two things and changes no syntax. The copy with the flags is
+the *proof*, as publishing calls the copy that is checked and corrected, and
+is written as `book.proof.md`; until 0.8.0 it was the *review copy*,
+`book.review.md`, which publishing reads as a copy sent to reviewers. A
+consumer that reads the proof SHOULD also accept `book.review.md` in a set
+written before 0.8.0. `book.translate.md` is the *source text*, the term of
+translation studies for the text a translation is made from; until 0.8.0 it
+was the *translation profile*. The file keeps its name. The text with its
+enrichments is the *study edition* and the text without them the *reading
+edition* (§4.9), as publishing distinguishes them; until 0.8.0 they were
+versions.
+
 0.7.0 is the first version released rather than drafted. Every version before
 it was marked a draft and grew while it was one; from 0.7.0 on, what a
 released version says changes only by a new version.
@@ -996,6 +1008,6 @@ What each family tool may rely on, stated once:
 - **Translation (archillator, translatio).** `<dnt>` protection per §7; structural markers
   carried over by briefing contract; strip rules that restore a clean target
   document. A citation address therefore survives translation.
-- **Humans.** The review copy and the decision sidecar contain every doubt the
+- **Humans.** The proof and the decision sidecar contain every doubt the
   producer had, each with its candidates and reasons — correcting a flagged
   glyph is a two-second job, and nothing was ever guessed silently on the way.

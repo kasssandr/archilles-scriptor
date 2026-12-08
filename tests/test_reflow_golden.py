@@ -54,21 +54,21 @@ def test_reflow_md_clean_still_byte_identical(tmp_path):
     ).read_text(encoding="utf-8")
 
 
-def test_reflow_review_master_leaves_unbounded_fn_unflagged(tmp_path):
+def test_reflow_proof_leaves_unbounded_fn_unflagged(tmp_path):
     # FN 2 is unclaimed on page 2 but is NOT an interior gap — page 2's
     # paragraph has no recognised markers bounding it — so the confidence layer
-    # conservatively leaves it unflagged. The review master then equals the
+    # conservatively leaves it unflagged. The proof then equals the
     # clean output for this fixture.
     out = tmp_path / "out.md"
     reflow_main(str(PAGES), str(out), "md")
-    review = (tmp_path / "out.review.md").read_text(encoding="utf-8")
-    assert review == (FIXTURE / "expected.review.md").read_text(encoding="utf-8")
-    assert "[?FN" not in review
+    proof = (tmp_path / "out.proof.md").read_text(encoding="utf-8")
+    assert proof == (FIXTURE / "expected.proof.md").read_text(encoding="utf-8")
+    assert "[?FN" not in proof
 
 
 def test_reflow_confidence_fixture_has_suggested_flag(tmp_path):
     out = tmp_path / "out.md"
     reflow_main(str(CONF_PAGES), str(out), "md")
-    review = (tmp_path / "out.review.md").read_text(encoding="utf-8")
-    assert review == (CONF / "expected.review.md").read_text(encoding="utf-8")
-    assert "Werk&[?FN:6|&]" in review
+    proof = (tmp_path / "out.proof.md").read_text(encoding="utf-8")
+    assert proof == (CONF / "expected.proof.md").read_text(encoding="utf-8")
+    assert "Werk&[?FN:6|&]" in proof

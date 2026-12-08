@@ -3040,20 +3040,21 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
             file=sys.stderr,
         )
 
-    # Annotated master (always, option 3) — second render pass with the annotator.
+    # The proof (always, option 3): the master with its flags, a second render
+    # pass with the annotator. Until format 0.8.0 it was book.review.md.
     from scriptor.reflow.confidence import Annotator
     annotator = Annotator()
     decisions.reset_report()   # the clean render already reported; do not double count
-    review_output, _ = render_book(
+    proof_output, _ = render_book(
         pages, threshold, fmt, annotator=annotator, decisions=decisions,
         evidence=evidence, chunking_strategy=chunking_strategy,
         pagination=pagination, structure=structure_line,
     )
     op = Path(out_path)
-    review_path = op.with_name(f"{op.stem}.review{op.suffix}")
-    review_path.write_text(review_output, encoding="utf-8")
+    proof_path = op.with_name(f"{op.stem}.proof{op.suffix}")
+    proof_path.write_text(proof_output, encoding="utf-8")
     print(
-        f"Annotated master: {review_path}  "
+        f"Proof: {proof_path}  "
         f"({plural(len(annotator.annotations), 'uncertain footnote')})",
         file=sys.stderr,
     )

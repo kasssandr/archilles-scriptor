@@ -3,11 +3,11 @@
 Outputs land in eval/outputs/<volume>/<tool>.md (gitignored). One venv per
 foreign tool (they conflict); versions are recorded IN the output filename
 when a rerun matters, e.g. xberg-0.1.0.md. Foreign outputs are evaluated
-with the plain adapter automatically (anything not *.review.md/*.prepared.md).
+with the plain adapter automatically (anything not *.proof.md, *.review.md or *.prepared.md).
 
-## scriptor (ours — evaluate the REVIEW copy)
+## scriptor (ours — evaluate the proof)
 scriptor reflow eval/golden-local/<vol>/pages/ --out /tmp/<vol>.md
-cp /tmp/<vol>.review.md eval/outputs/<vol>/scriptor.review.md
+cp /tmp/<vol>.proof.md eval/outputs/<vol>/scriptor.proof.md
 
 ## pymupdf4llm (raw baseline, no apparatus logic)
 python -c "import pymupdf4llm, pathlib; \

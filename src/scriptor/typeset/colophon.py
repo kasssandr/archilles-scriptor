@@ -16,9 +16,9 @@ from datetime import date
 from scriptor.typeset import additions
 
 # How a setting that keeps the source's pages sets each of them, by profile,
-# and for the synopse by its overrun form (``extended`` or ``extra``).
+# and for the parallel text by its overrun form (``extended`` or ``extra``).
 _PAGES = {
-    "reference": ("Jede Seite des Originals steht auf einer eigenen Seite; reicht eine nicht, "
+    "page_for_page": ("Jede Seite des Originals steht auf einer eigenen Seite; reicht eine nicht, "
                   "folgen 50a, 50b.",
                   "Every page of the original stands on a page of its own; where one is not "
                   "enough, 50a and 50b follow."),
@@ -46,7 +46,7 @@ def language(lang: str | None) -> str:
 # is; the original was printed without it.
 _VERSION_SUFFIX = re.compile(
     r"\s*\((?:Studienfassung|Lesefassung|Studienausgabe|Leseausgabe|mit Übersetzungen|"
-    r"study version|reading version|with translations)\)\s*$", re.I)
+    r"study edition|reading edition|study version|reading version|with translations)\)\s*$", re.I)
 _YEAR = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
 
 
@@ -147,10 +147,10 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
         return ""
     if e.get("mode") == "none":
         if de:
-            return (f" Lesefassung: Die {what}, die die Studienfassung dem Text hinzufügt, "
+            return (f" Leseausgabe: Die {what}, die die Studienausgabe dem Text hinzufügt, "
                     "sind weggelassen." + (" Wo der Text verbessert ist, steht die verbesserte "
                                            "Lesart ohne Kennzeichnung." if e.get("other") else ""))
-        return (f" Reading version: the {what} the study version adds to the text are left out."
+        return (f" Reading edition: the {what} the study edition adds to the text are left out."
                 + (" Where the text is corrected, the corrected reading stands unmarked."
                    if e.get("other") else ""))
     if not meta.get("additions"):
@@ -170,7 +170,7 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
 
 def pdf(model: dict, pages: str, marks: str = "inline") -> str:
     """The colophon of a PDF. ``pages`` says how the source's pages are set
-    (a profile, or for the synopse its overrun form); ``marks`` where a
+    (a profile, or for the parallel text its overrun form); ``marks`` where a
     flowing setting puts the source's page numbers."""
     meta = model["meta"]
     lang = meta.get("lang")

@@ -18,10 +18,10 @@ GOLDEN = Path(__file__).resolve().parent.parent / "eval" / "golden" / "synthetic
 def test_synthetic_volume_scores(tmp_path: Path):
     out = tmp_path / "book.md"
     core.main(str(GOLDEN / "pages"), str(out))
-    review = tmp_path / "book.review.md"
-    assert review.exists()
+    proof = tmp_path / "book.proof.md"
+    assert proof.exists()
 
-    rep = evaluate_file(GOLDEN / "truth.toml", review, adapter="prepared")
+    rep = evaluate_file(GOLDEN / "truth.toml", proof, adapter="prepared")
     statuses = {(o.truth.page, o.truth.num): o.status for o in rep.anchors.outcomes}
     assert statuses[("1", 1)] == "anchored_exact"
     assert statuses[("1", 2)] == "flagged"           # suggested via a 'z' glyph

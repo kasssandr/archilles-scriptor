@@ -1,6 +1,6 @@
 """Enrichments: what is added to a text beyond what its author wrote, each in
 brackets behind the place it concerns and opened by a label and a colon
-(spec §4.9). The study version of a text carries them, the reading version
+(spec §4.9). The study edition of a text carries them, the reading edition
 leaves them out.
 
 Two kinds:

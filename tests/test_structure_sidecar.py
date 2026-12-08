@@ -124,7 +124,7 @@ def test_both_masters_declare_the_same_division(tmp_path):
         return next(ln for ln in path.read_text(encoding="utf-8").splitlines()
                     if ln.startswith("structure:"))
 
-    assert line(out) == line(tmp_path / "buch.review.md")
+    assert line(out) == line(tmp_path / "buch.proof.md")
 
 
 def test_a_volume_without_a_heading_declares_no_division(tmp_path):

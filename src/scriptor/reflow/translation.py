@@ -1,4 +1,4 @@
-"""Translation profile (stage 2c): master Markdown -> translation-ready MD.
+"""Source text (stage 2c): master Markdown -> the source text a translator works from.
 
 Pure string post-processor (no I/O). Protects elements that must not be
 translated with <dnt>…</dnt> tags and removes open confidence flags

@@ -186,20 +186,22 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
     ts.add_argument("--out", type=Path, default=None,
                     help="output PDF (default: <src stem>.<profile>.pdf in the current directory)")
-    ts.add_argument("--profile", choices=("reference", "tablet", "synopse"), default="reference",
-                    help="reference: one page per source page, 50a/50b where one is not enough; "
-                         "tablet: two pages per source page, a left and b right; "
-                         "synopse: one page per source page, as long as it needs, to read "
-                         "beside the original on a screen")
+    ts.add_argument("--profile", choices=("page_for_page", "tablet", "parallel"),
+                    default="page_for_page",
+                    type=lambda v: {"reference": "page_for_page", "synopse": "parallel"}.get(v, v),
+                    help="page_for_page: one page per page of the original, 50a/50b where one "
+                         "is not enough; tablet: two pages per page of the original, a left and "
+                         "b right; parallel: a parallel text, one page per page of the original, "
+                         "as long as it needs, to read beside the original on a screen")
     ts.add_argument("--source-pages", type=Path, default=None,
                     help="pagination sidecar saying which page of the source PDF carries which "
                          "label (default: the master's own); a translation names its original's")
     ts.add_argument("--original", type=Path, default=None,
-                    help="with --profile synopse: the original's PDF, set in front of every page "
+                    help="with --profile parallel: the original's PDF, set in front of every page "
                          "so that a viewer showing two pages shows original and translation side "
                          "by side (one file, readable offline)")
     ts.add_argument("--overrun", choices=("extended", "extra"), default="extended",
-                    help="with --profile synopse, a page that needs more room than the "
+                    help="with --profile parallel, a page that needs more room than the "
                          "original's: extended runs as long as it needs; extra keeps the "
                          "original's proportions and runs on to an extra page (50a, 50b), "
                          "beside which the original's page stands again")
@@ -244,12 +246,12 @@ def build_parser() -> argparse.ArgumentParser:
             choices=("notes", "inline", "none"), default="notes",
             help="what is added to the text beyond the author's: translations ([Transl.: …]) "
                  "and the corrigenda and addenda whose labels the master declares in its "
-                 "'enrichments' field ([1912: …], [Engl. Ausg.: …]). notes (the study version) "
+                 "'enrichments' field ([1912: …], [Engl. Ausg.: …]). notes (the study edition) "
                  "sets them as a series of notes of their own, lettered a, b, c through the "
                  "volume (after z from a again; Russian letters in a Russian text), one of up "
                  "to four words and a line of its own staying in the text; inline leaves them "
                  "all in the text, as the master has them; none leaves them out (the reading "
-                 "version)")
+                 "edition)")
         parser.add_argument(
             "--note-style", choices=("auto", "original", "target", "after", "before"),
             default="auto",
@@ -266,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--no-running-heads", action="store_true",
                     help="leave the head of the page empty (by default the volume's title "
                          "stands on the left-hand page, the chapter on the right; not in the "
-                         "synopse profile)")
+                         "parallel profile)")
     ts.add_argument("--check", action="store_true",
                     help="accept the PDF by PdfCraft's accessibility check (pdfcraft-cli on the "
                          "PATH or in PDFCRAFT_CLI); exit 1 if it fails")

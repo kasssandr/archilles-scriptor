@@ -65,7 +65,7 @@ def test_a_source_that_counts_on_needs_no_section(tmp_path):
     assert "numRestart" not in doc and doc.count("<w:sectPr>") == 1
 
 
-def test_the_enrichments_are_lettered_footnotes_in_the_study_version(tmp_path):
+def test_the_enrichments_are_lettered_footnotes_in_the_study_edition(tmp_path):
     body = ("[p. 1]\n\nEr war in Asien *patre genito et alio genere nato* "
             "[Transl.: “born of a father and of another kind”] und sprach.[^1] "
             "Die kilikische [1912: makedonische Statthalterschaft des Vaters hier] Provinz.\n\n"
@@ -85,7 +85,7 @@ def test_the_enrichments_are_lettered_footnotes_in_the_study_version(tmp_path):
     report = write_docx(master, tmp_path / "reading.docx", added="none")
     doc = _parts(tmp_path / "reading.docx")["word/document.xml"]
     assert report.lettered == 0 and "Transl." not in doc and "makedonische" not in doc
-    assert "Lesefassung" in doc
+    assert "Leseausgabe" in doc
 
 
 def test_a_contents_page_becomes_a_table_of_contents(tmp_path):

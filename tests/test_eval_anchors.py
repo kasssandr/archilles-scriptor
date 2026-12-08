@@ -15,7 +15,7 @@ anchor_after = "carries a note"
 definition_starts = "First note"
 status = "intact"
 
-[[footnotes]]           # flagged in the review copy
+[[footnotes]]           # flagged in the proof
 page = "1"
 num = 2
 anchor_after = "lost here"
