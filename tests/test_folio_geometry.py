@@ -8,7 +8,7 @@ second: the same string is a page number at one height and a line of the book at
 another.
 """
 
-from scriptor.page import Box, Line, SourcePage, Span
+from scriptor.page import Box, Line, PageModel, Span
 from scriptor.reflow.textlines import edge_lines
 
 
@@ -21,7 +21,7 @@ def _line(text, y, x0=100.0, size=9.0):
 
 
 def _page(*lines, height=800.0):
-    return SourcePage(index=1, lines=list(lines), width=600.0, height=height)
+    return PageModel(index=1, lines=list(lines), width=600.0, height=height)
 
 
 def test_the_edges_are_the_outermost_printed_lines():
@@ -60,7 +60,7 @@ def test_the_fragments_of_one_printed_line_arrive_as_one_edge():
 def test_a_page_without_geometry_has_no_edges():
     # The bare TXT path measures nothing, and a witness that reasons about
     # place has nothing to say there.
-    page = SourcePage(index=1, lines=[Line(spans=[Span("42")])])
+    page = PageModel(index=1, lines=[Line(spans=[Span("42")])])
     assert edge_lines(page) == []
 
 

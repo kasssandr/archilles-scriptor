@@ -14,7 +14,7 @@ hit in reading order and the opening comes first.
 
 import json
 
-from scriptor.page import Box, Line, Span, SourcePage, dumps
+from scriptor.page import Box, Line, Span, PageModel, dumps
 
 TITLE = "Die Uebergabe von Narbonne"
 
@@ -33,7 +33,7 @@ def _frag(text, baseline, size=9.0, x=30.0):
 
 
 def _page(index, lines):
-    return SourcePage(index=index, width=300.0, height=400.0, source="pymupdf",
+    return PageModel(index=index, width=300.0, height=400.0, source="pymupdf",
                       lines=lines)
 
 

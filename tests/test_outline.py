@@ -200,7 +200,7 @@ def test_body_text_below_the_head_region_is_never_touched():
 # ----------------------------------------------------------------------
 
 def test_a_verified_chapter_start_becomes_a_heading(tmp_path):
-    from scriptor.page import Box, Line, Span, SourcePage, dumps
+    from scriptor.page import Box, Line, Span, PageModel, dumps
     from scriptor.reflow.core import main
 
     def _frag(text, baseline, size=9.0):
@@ -216,7 +216,7 @@ def test_a_verified_chapter_start_becomes_a_heading(tmp_path):
         "damit die Modus-Erkennung sie als Haupttext einordnet und",
         "nicht als Vorspann. Hier endet der erste lange Absatz.",
     ]
-    chapter_page = SourcePage(index=1, width=300.0, height=400.0, source="pymupdf",
+    chapter_page = PageModel(index=1, width=300.0, height=400.0, source="pymupdf",
                               label="36", lines=[
         _frag("2", 30.0, size=16.0),
         _frag("Die Uebergabe von Narbonne", 50.0, size=15.0),
@@ -226,7 +226,7 @@ def test_a_verified_chapter_start_becomes_a_heading(tmp_path):
         # a numbering system (FitParams.min_attested).
         _frag("36", 380.0),
     ])
-    next_page = SourcePage(index=2, width=300.0, height=400.0, source="pymupdf",
+    next_page = PageModel(index=2, width=300.0, height=400.0, source="pymupdf",
                            label="37", lines=[
         _frag("Die Uebergabe von Narbonne", 20.0),
         _frag("37", 21.0),

@@ -4,7 +4,7 @@
 // never markup. Every page marker of the master forces a new page, so each
 // printed page of the source is set on pages of its own: one in the
 // reference profile, two in the tablet profile (a left, b right). Where a
-// source page needs more, it runs on, and the footer counts the pages with
+// page of the original needs more, it runs on, and the footer counts the pages with
 // letters (50a, 50b). The printed labels in the footer are the citation
 // addresses; the driver writes the same labels into the PDF.
 //
@@ -21,7 +21,7 @@
 #let letters = "abcdefghijklmnopqrstuvwxyz"
 
 // The label of the physical page `p`: the label of the last page marker at
-// or before it, with a letter where its source page spans several pages.
+// or before it, with a letter where its page of the original spans several pages.
 #let label-of(p) = {
   let marks = query(<pmark>)
   let before = marks.filter(m => m.location().page() <= p)
@@ -135,7 +135,7 @@
       else if n.end { super(link(label("en-" + str(r.id)), n.printed)) }
       else { footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)]) }
     } else if r.t == "page" and prof.marks == "margin" {
-      // A flowing setting marks where a source page begins: a stroke at the
+      // A flowing setting marks where a page of the original begins: a stroke at the
       // place, the page number in the outer margin beside the line, as an
       // edition sets its line numbers.
       text(fill: luma(140), "|")
@@ -151,7 +151,7 @@
                   text(size: 0.72em, fill: luma(90), r.label))))
       })
     } else if r.t == "page" {
-      // A flowing setting marks where a source page begins.
+      // A flowing setting marks where a page of the original begins.
       text(size: 0.7em, fill: luma(110), "[" + r.label + "]")
       h(0.3em, weak: true)
     } else if r.t == "br" {
@@ -187,7 +187,7 @@
   align(center + horizon, text(hyphenate: false, {
     if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(1.2em) }
     text(size: 1.6em, doc.meta.title)
-    if doc.meta.source != "" { v(1.2em); text(size: 0.95em, style: "italic", doc.meta.source) }
+    if doc.meta.published_in != "" { v(1.2em); text(size: 0.95em, style: "italic", doc.meta.published_in) }
   }))
   pagebreak()
   place(bottom, provenance-note)
@@ -255,8 +255,8 @@
           par(first-line-indent: 0pt, hanging-indent: 1.2em, justify: false, runs(b.runs)))))
     } else if b.t == "quote" {
       pad(left: 1.5em, right: 1em, text(size: 0.93em, par(first-line-indent: 0pt, runs(b.runs))))
-    } else if b.t == "source" {
-      // The source of verse, flush right; a pad would shrink to the text.
+    } else if b.t == "attribution" {
+      // The attribution of verse, flush right; a pad would shrink to the text.
       block(above: prof.leading * 1em, below: if b.at("end", default: false) { 0.9em } else { prof.leading * 1em },
         width: 100%, inset: (right: 1em),
         align(right, text(size: 0.93em, runs(b.runs))))

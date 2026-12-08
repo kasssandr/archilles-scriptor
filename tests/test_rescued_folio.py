@@ -132,7 +132,7 @@ def test_a_page_that_carried_nothing_but_furniture_keeps_its_place(tmp_path):
     Not a blank leaf. The strippers took what was there, and what they took is
     still a statement about the page.
     """
-    from scriptor.page import Box, Line, Span, SourcePage, dumps
+    from scriptor.page import Box, Line, Span, PageModel, dumps
     from scriptor.reflow.core import main
 
     def _frag(text, baseline, size=9.0):
@@ -181,7 +181,7 @@ def test_a_page_that_carried_nothing_but_furniture_keeps_its_place(tmp_path):
             _frag(prose[(4 * i + k) % len(prose)], 50.0 + k * 12)
             for k in range(4)
         ]
-        page = SourcePage(index=i, width=300.0, height=400.0, source="pymupdf",
+        page = PageModel(index=i, width=300.0, height=400.0, source="pymupdf",
                           lines=[head, *body])
         (pages_dir / f"{i:08d}.json").write_text(dumps(page), encoding="utf-8")
 

@@ -1474,7 +1474,7 @@ def document_evidence(pages: list[Page], threshold: int, profile=None):
 
     Reconstructs a second time on purpose: the statistics must span every main
     paragraph, not only the group being rendered, and they must be a pure function
-    of the source pages. Same pages, same evidence, same output, same decision file.
+    of the page models. Same pages, same evidence, same output, same decision file.
 
     ``profile`` adds pseudo-observations from volumes a human already corrected —
     an explicit input, so the run stays reproducible. See ``reflow/profile.py``.
@@ -2085,10 +2085,10 @@ def _load_settings(decisions_path: str | None, profile_path: str | None):
 def _read_lines(src_dir: str, out_path: str, fmt: str | None):
     """Stage 1: the page model loaded and its printed lines rebuilt.
 
-    Returns (src, source_pages, fmt, gutter, reconstructions): the source
+    Returns (src, page_models, fmt, gutter, reconstructions): the source
     directory, the backend's pages, the output format settled from the out
     path where none was given, the first measured column gutter (None for a
-    single column) and one ``Reconstruction`` per source page.
+    single column) and one ``Reconstruction`` per page.
 
     Printed lines, where the backend measured them. A page whose lines carry
     no baseline is passed through unchanged — that is the TXT path, and it is
@@ -2108,8 +2108,8 @@ def _read_lines(src_dir: str, out_path: str, fmt: str | None):
     from scriptor.reflow.textlines import reconstruct
 
     src = Path(src_dir)
-    source_pages = load_pages(src)
-    print(f"Reading {plural(len(source_pages), 'page')} from {src}…", file=sys.stderr)
+    page_models = load_pages(src)
+    print(f"Reading {plural(len(page_models), 'page')} from {src}…", file=sys.stderr)
 
     if fmt is None:
         fmt = "md" if out_path.lower().endswith(".md") else "txt"
@@ -2117,7 +2117,7 @@ def _read_lines(src_dir: str, out_path: str, fmt: str | None):
 
     from scriptor.reflow.columns import page_gutters
 
-    gutters = page_gutters(source_pages)
+    gutters = page_gutters(page_models)
     gutter = next((g for g in gutters if g is not None), None)
     if gutter is not None:
         lanes = sorted({(g.x0, g.x1) for g in gutters if g is not None})
@@ -2129,7 +2129,7 @@ def _read_lines(src_dir: str, out_path: str, fmt: str | None):
             file=sys.stderr,
         )
     reconstructions = [reconstruct(sp, gutter=g)
-                       for sp, g in zip(source_pages, gutters)]
+                       for sp, g in zip(page_models, gutters)]
     measured = sum(1 for r in reconstructions if r.measured)
     print(
         f"{measured} of {len(reconstructions)} pages reassembled from geometry",
@@ -2149,7 +2149,7 @@ def _read_lines(src_dir: str, out_path: str, fmt: str | None):
             f"if this book is set in two columns, the reassembled lines are unreliable",
             file=sys.stderr,
         )
-    return src, source_pages, fmt, gutter, reconstructions
+    return src, page_models, fmt, gutter, reconstructions
 
 
 def _cut_note_blocks(reconstructions: list):
@@ -2302,7 +2302,7 @@ def _line_structure(page_lines: list, splits: list, reconstructions: list,
     return [page.replaced(*cols) for page, cols in zip(columns, joined)]
 
 
-def _confirm_outline(columns: list, src: Path, source_pages: list):
+def _confirm_outline(columns: list, src: Path, page_models: list):
     """Stage 5: the catalogue's outline, believed entry by entry where the
     page confirms the title, then the first-line indents marked.
 
@@ -2320,7 +2320,7 @@ def _confirm_outline(columns: list, src: Path, source_pages: list):
     from scriptor.reflow import outline as outline_mod
     page_lines = [page.lines for page in columns]
     entries = outline_mod.load_outline(src)
-    pos_by_phys = {sp.index: pos for pos, sp in enumerate(source_pages)}
+    pos_by_phys = {sp.index: pos for pos, sp in enumerate(page_models)}
     headings_by_pos: dict[int, str] = {}
     chapter_starts: list = []
     outline_positional: list = []
@@ -2506,7 +2506,7 @@ def _strip_running_elements(page_lines: list, chapter_titles: list, fn_blocks: l
     return raw_texts, search_texts, cleaned, fn_blocks, headers, rescued_by_ordinal
 
 
-def _parse_pages(cleaned: list, raw_texts: list, fn_blocks: list, source_pages: list,
+def _parse_pages(cleaned: list, raw_texts: list, fn_blocks: list, page_models: list,
                  reconstructions: list, heads, rescued_by_ordinal: dict, headers: list,
                  headings_by_pos: dict):
     """Stage 7: every page parsed into a ``Page``, continuations reattached.
@@ -2524,7 +2524,7 @@ def _parse_pages(cleaned: list, raw_texts: list, fn_blocks: list, source_pages: 
     page_headers: list[str | None] = []
     last_note = last_read = None
     for ordinal, (text, raw, fn_block, sp, rec) in enumerate(
-        zip(cleaned, raw_texts, fn_blocks, source_pages, reconstructions), start=1
+        zip(cleaned, raw_texts, fn_blocks, page_models, reconstructions), start=1
     ):
         deferred = {c.text.strip() for c in heads.at(ordinal - 1)}
         pg = parse_page(text, fn_block=fn_block, geometry_verified=rec.measured,
@@ -2564,7 +2564,7 @@ def _parse_pages(cleaned: list, raw_texts: list, fn_blocks: list, source_pages: 
 
 
 def _chapters_and_links(pages: list, chapter_starts: list, raw_texts: list,
-                        search_texts: list, source_pages: list):
+                        search_texts: list, page_models: list):
     """Stage 8: chapter openings from the contents, the outermost printed line
     of every page, and the contents' links.
 
@@ -2633,14 +2633,14 @@ def _chapters_and_links(pages: list, chapter_starts: list, raw_texts: list,
 
     # The outermost printed line of every physical page, measured. It is what
     # lets the consensus ask a second time on the pages the narrow reading could
-    # not take -- and it has to come from the source page rather than from the
+    # not take -- and it has to come from the page model rather than from the
     # body, because by now the running head has been stripped, and with it the
     # versal folio that shared its line.
     from scriptor.reflow.textlines import edge_lines
 
     edges = {
         ordinal: edge_lines(sp)
-        for ordinal, sp in enumerate(source_pages, start=1)
+        for ordinal, sp in enumerate(page_models, start=1)
     }
     # What the contents links to, where the producer put links in. Asked only of
     # the pages that *are* a contents: an index links every page number it
@@ -2651,7 +2651,7 @@ def _chapters_and_links(pages: list, chapter_starts: list, raw_texts: list,
     contents_positions = {p.index for p in toc_pages}
     links = {
         sp.index: pairs
-        for sp in source_pages
+        for sp in page_models
         if sp.index in contents_positions and (pairs := linked_lines(sp))
     }
     if links:
@@ -3040,20 +3040,21 @@ def _render_and_write(pages: list, threshold: int, evidence, out_path: str, fmt:
             file=sys.stderr,
         )
 
-    # Annotated master (always, option 3) — second render pass with the annotator.
+    # The proof (always, option 3): the master with its flags, a second render
+    # pass with the annotator. Until format 0.8.0 it was book.review.md.
     from scriptor.reflow.confidence import Annotator
     annotator = Annotator()
     decisions.reset_report()   # the clean render already reported; do not double count
-    review_output, _ = render_book(
+    proof_output, _ = render_book(
         pages, threshold, fmt, annotator=annotator, decisions=decisions,
         evidence=evidence, chunking_strategy=chunking_strategy,
         pagination=pagination, structure=structure_line,
     )
     op = Path(out_path)
-    review_path = op.with_name(f"{op.stem}.review{op.suffix}")
-    review_path.write_text(review_output, encoding="utf-8")
+    proof_path = op.with_name(f"{op.stem}.proof{op.suffix}")
+    proof_path.write_text(proof_output, encoding="utf-8")
     print(
-        f"Annotated master: {review_path}  "
+        f"Proof: {proof_path}  "
         f"({plural(len(annotator.annotations), 'uncertain footnote')})",
         file=sys.stderr,
     )
@@ -3128,23 +3129,23 @@ def _main(
     """The stages of a reflow, in the order they must run. Each stage's
     docstring says what it needs from the ones before it."""
     decisions, ocr_profile = _load_settings(decisions_path, profile_path)
-    src, source_pages, fmt, gutter, reconstructions = _read_lines(src_dir, out_path, fmt)
+    src, page_models, fmt, gutter, reconstructions = _read_lines(src_dir, out_path, fmt)
     doc_body_size, splits, fn_blocks, page_lines = _cut_note_blocks(reconstructions)
     page_lines, fn_blocks = _resolve_characters(page_lines, fn_blocks)
     columns = _line_structure(page_lines, splits, reconstructions, doc_body_size, gutter)
     (page_lines, headings_by_pos, chapter_starts, chapter_titles,
-     outline_positional) = _confirm_outline(columns, src, source_pages)
+     outline_positional) = _confirm_outline(columns, src, page_models)
     rescued, lists, known, heads = _known_titles(
         page_lines, headings_by_pos, outline_positional)
     (raw_texts, search_texts, cleaned, fn_blocks, headers,
      rescued_by_ordinal) = _strip_running_elements(
         page_lines, chapter_titles, fn_blocks, rescued, heads, lists, known)
     pages, page_headers = _parse_pages(
-        cleaned, raw_texts, fn_blocks, source_pages, reconstructions, heads,
+        cleaned, raw_texts, fn_blocks, page_models, reconstructions, heads,
         rescued_by_ordinal, headers, headings_by_pos)
     (chapter_starts, contents_entries, toc_pages, raw_by_pos, edges,
      links) = _chapters_and_links(pages, chapter_starts, raw_texts, search_texts,
-                                  source_pages)
+                                  page_models)
     verdict = _verdict(pages, chapter_starts, edges, rescued_by_ordinal, links)
     sources, placement = _place_headings(
         pages, contents_entries, outline_positional, raw_by_pos, toc_pages, heads,

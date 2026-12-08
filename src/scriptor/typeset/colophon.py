@@ -2,7 +2,7 @@
 page in a PDF or a Word document and in the imprint of an EPUB. How the
 original is cited (``citation``), where the setting comes from, how its
 pages stand to the original's, and what became of the enrichments
-(``typeset.additions``).
+(``typeset.enrichments``).
 
 It is written in the language of the volume: German for a German text,
 English for every other, so that a reader finds it in the language of the
@@ -13,12 +13,12 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from scriptor.typeset import additions
+from scriptor.typeset.enrichments import kinds
 
 # How a setting that keeps the source's pages sets each of them, by profile,
-# and for the synopse by its overrun form (``extended`` or ``extra``).
+# and for the parallel text by its overrun form (``extended`` or ``extra``).
 _PAGES = {
-    "reference": ("Jede Seite des Originals steht auf einer eigenen Seite; reicht eine nicht, "
+    "page_for_page": ("Jede Seite des Originals steht auf einer eigenen Seite; reicht eine nicht, "
                   "folgen 50a, 50b.",
                   "Every page of the original stands on a page of its own; where one is not "
                   "enough, 50a and 50b follow."),
@@ -46,7 +46,7 @@ def language(lang: str | None) -> str:
 # is; the original was printed without it.
 _VERSION_SUFFIX = re.compile(
     r"\s*\((?:Studienfassung|Lesefassung|Studienausgabe|Leseausgabe|mit Übersetzungen|"
-    r"study version|reading version|with translations)\)\s*$", re.I)
+    r"study edition|reading edition|study version|reading version|with translations)\)\s*$", re.I)
 _YEAR = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
 
 
@@ -141,19 +141,19 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
     the lettered notes are in this file: ``footnotes`` at the foot of the
     page, or ``notes`` that open where they are cited."""
     de = language(lang) == "de"
-    what = additions.kinds(meta, "de" if de else "en")
+    what = kinds(meta, "de" if de else "en")
     e = meta.get("enrichments") or {}
     if not what:
         return ""
     if e.get("mode") == "none":
         if de:
-            return (f" Lesefassung: Die {what}, die die Studienfassung dem Text hinzufügt, "
+            return (f" Leseausgabe: Die {what}, die die Studienausgabe dem Text hinzufügt, "
                     "sind weggelassen." + (" Wo der Text verbessert ist, steht die verbesserte "
                                            "Lesart ohne Kennzeichnung." if e.get("other") else ""))
-        return (f" Reading version: the {what} the study version adds to the text are left out."
+        return (f" Reading edition: the {what} the study edition adds to the text are left out."
                 + (" Where the text is corrected, the corrected reading stands unmarked."
                    if e.get("other") else ""))
-    if not meta.get("additions"):
+    if not meta.get("lettered"):
         return ""
     what = what[0].upper() + what[1:]
     if de:
@@ -170,7 +170,7 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
 
 def pdf(model: dict, pages: str, marks: str = "inline") -> str:
     """The colophon of a PDF. ``pages`` says how the source's pages are set
-    (a profile, or for the synopse its overrun form); ``marks`` where a
+    (a profile, or for the parallel text its overrun form); ``marks`` where a
     flowing setting puts the source's page numbers."""
     meta = model["meta"]
     lang = meta.get("lang")

@@ -22,7 +22,7 @@ Procedure per volume — sampling, not completeness:
 4. Verify against the physical scan (or the PDF at 400% zoom), not against
    any converter output — the truth must be converter-independent.
 5. Run: scriptor eval run --truth eval/golden-local/<id>/truth.toml
-        --candidate <run>.review.md
+        --candidate <run>.proof.md
    and sanity-check every "misanchored"/"lost" by hand once: a metric bug
    and a real damage look identical until a human has confirmed the first
    few.

@@ -1,6 +1,6 @@
 import pytest
 
-from scriptor.page import Box, Line, Span, SourcePage, dumps, load_pages, page_from_text
+from scriptor.page import Box, Line, Span, PageModel, dumps, load_pages, page_from_text
 
 
 def test_text_page_becomes_one_span_per_line_without_geometry():
@@ -13,7 +13,7 @@ def test_text_page_becomes_one_span_per_line_without_geometry():
 
 def test_load_pages_reads_json_in_page_order(tmp_path):
     for i in (2, 1, 10):
-        page = SourcePage(index=i, source="pymupdf",
+        page = PageModel(index=i, source="pymupdf",
                           lines=[Line(spans=[Span(f"page {i}", box=Box(0, 0, 1, 1))],
                                       box=Box(0, 0, 1, 1), baseline=0.8)])
         (tmp_path / f"{i:08d}.json").write_text(dumps(page), encoding="utf-8")
@@ -36,7 +36,7 @@ def test_load_pages_lifts_a_txt_directory(tmp_path):
 
 
 def test_load_pages_refuses_both_formats_for_the_same_page(tmp_path):
-    (tmp_path / "00000001.json").write_text(dumps(SourcePage(index=1)), encoding="utf-8")
+    (tmp_path / "00000001.json").write_text(dumps(PageModel(index=1)), encoding="utf-8")
     (tmp_path / "00000001.txt").write_text("alpha\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="00000001"):
@@ -44,7 +44,7 @@ def test_load_pages_refuses_both_formats_for_the_same_page(tmp_path):
 
 
 def test_emitted_txt_subdirectory_is_not_read(tmp_path):
-    (tmp_path / "00000001.json").write_text(dumps(SourcePage(index=1)), encoding="utf-8")
+    (tmp_path / "00000001.json").write_text(dumps(PageModel(index=1)), encoding="utf-8")
     (tmp_path / "txt").mkdir()
     (tmp_path / "txt" / "00000001.txt").write_text("alpha\n", encoding="utf-8")
 

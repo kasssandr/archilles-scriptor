@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pymupdf
 
-from scriptor.page import RAISED, Box, Glyph, Line, Link, SourcePage, Span, dumps
+from scriptor.page import RAISED, Box, Glyph, Line, Link, PageModel, Span, dumps
 
 _BOLD = 16      # span["flags"] bit 4
 _ITALIC = 2     # span["flags"] bit 1
@@ -246,7 +246,7 @@ def _links(page: pymupdf.Page) -> list[Link]:
     resolve arrives as a string that is not a number, and is dropped: an
     unresolved name is not a page reference.
 
-    Reported 1-based, like ``SourcePage.index``, because everything downstream
+    Reported 1-based, like ``PageModel.index``, because everything downstream
     counts pages that way. pymupdf counts from zero.
     """
     out: list[Link] = []
@@ -292,7 +292,7 @@ def _two_layers(raw: dict) -> bool:
 
 def read_page(page: pymupdf.Page, index: int, *, glyphs: bool = False,
               unseen: list[str] | None = None,
-              doubled: list[int] | None = None) -> SourcePage:
+              doubled: list[int] | None = None) -> PageModel:
     """One page of the model. ``glyphs`` costs roughly twenty times the size.
 
     Text the page does not show (white ink on the bare page) is not read; what
@@ -361,7 +361,7 @@ def read_page(page: pymupdf.Page, index: int, *, glyphs: bool = False,
     # The catalogue's printed label for this page (PDF PageLabels). An empty
     # string means the PDF declares none — omitted then, never invented.
     label = _catalogue_label(page)
-    return SourcePage(
+    return PageModel(
         index=index,
         lines=lines,
         width=round(page.rect.width, 2),
@@ -402,11 +402,11 @@ def extract(
             out_dir,
         )
         for index, page in enumerate(doc, start=1):
-            source_page = read_page(page, index, glyphs=glyphs, unseen=unseen, doubled=doubled)
+            page_model = read_page(page, index, glyphs=glyphs, unseen=unseen, doubled=doubled)
             path = out_dir / f"{index:08d}.json"
-            path.write_text(dumps(source_page), encoding="utf-8")
+            path.write_text(dumps(page_model), encoding="utf-8")
             written.append(path)
-            if not source_page.lines:
+            if not page_model.lines:
                 blank += 1
             if emit_txt:
                 # A derived channel for human eyes, in its own directory: written
@@ -415,7 +415,7 @@ def extract(
                 txt_dir = out_dir / "txt"
                 txt_dir.mkdir(exist_ok=True)
                 (txt_dir / f"{index:08d}.txt").write_text(
-                    source_page.text.replace(RAISED, "") + "\n", encoding="utf-8"
+                    page_model.text.replace(RAISED, "") + "\n", encoding="utf-8"
                 )
 
     if unseen:

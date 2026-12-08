@@ -1,6 +1,6 @@
 # The Prepared Document Format
 
-**Version 0.7.0 · 2026-12-07 · MIT**
+**Version 0.8.0 · 2026-12-08 · MIT**
 
 This specification defines the *prepared document*: a scholarly text converted
 to plain Markdown in which the scholarly apparatus — footnotes, printed page
@@ -35,10 +35,10 @@ not:
 2. **The footnote as anchored evidence.** Every footnote is a standard Pandoc
    footnote whose marker sits at the sentence that cites it.
 3. **Honesty about uncertainty.** Where the conversion could not decide
-   something, the doubt is recorded — in a review copy and in sidecar files —
+   something, the doubt is recorded — in a proof and in sidecar files —
    instead of being resolved by a silent guess.
 
-In scope: the deliverable Markdown, the review copy, the sidecar files, the
+In scope: the deliverable Markdown, the proof, the sidecar files, the
 do-not-translate convention, citation spans, robustness under user edits, and
 documented mappings to TEI and XLIFF. Out of scope: how a producer arrives at
 the prepared document (OCR backends, reflow heuristics, extraction quality) —
@@ -59,14 +59,14 @@ For a deliverable named `book.md`, the full set is:
 | File | Role | Required |
 |---|---|---|
 | `book.md` | **Deliverable.** Clean Pandoc Markdown, never carries flags. | yes |
-| `book.review.md` | **Review copy.** Same text plus inline uncertainty flags. | if uncertainty exists |
+| `book.proof.md` | **Proof.** Same text plus inline uncertainty flags. | if uncertainty exists |
 | `book.md.audit.txt` | **Audit sidecar.** One block per uncertain footnote: page, class, candidates, reasons; plus a run summary. | if uncertainty exists |
 | `book.md.decisions.txt` | **Decision sidecar.** The still-open choices, one checkbox line per candidate. | if open choices exist |
 | `book.md.pagination.json`, `.txt` | **Pagination sidecar.** Where every page label came from (§6.3). | if pages carry markers |
 | `book.md.structure.json`, `.txt` | **Structure sidecar.** The volume's division as the producer read it (§6.5). | if headings are marked |
 | `book.md.notes.json` | **Notes sidecar.** The printed number, page and collection behind every `[^N]` (§6.6). | if the document has footnotes |
-| `book.translate.md` | **Translation profile.** Deliverable with `<dnt>` protection applied. | on demand |
-| `book.translate.briefing.txt` | **Briefing sidecar.** Instructions for the translating model. | with the translation profile |
+| `book.translate.md` | **Source text.** The deliverable made ready for translation, with `<dnt>` protection applied. | on demand |
+| `book.translate.briefing.txt` | **Briefing sidecar.** Instructions for the translating model. | with the source text |
 
 The deliverable is self-contained: a consumer that reads nothing but `book.md`
 MUST still get a valid, complete document. Sidecars add information; they never
@@ -96,7 +96,7 @@ text:
 
 ```yaml
 ---
-format_version: 0.7.0
+format_version: 0.8.0
 chunking_strategy: scientific
 pagination: bottom edge, 95% of pages attested
 structure: 3 levels, chapters on level 1, 48 headings (45 contents, 3 numbering)
@@ -110,7 +110,7 @@ note_style: after (905 after punctuation, 0 before, 72 beside a word)
 | `chunking_strategy` | How a retrieval consumer should cut the text: `basic` cuts semantically and may drop the apparatus; `scientific` keeps a footnote marker and its definition in one chunk. |
 | `pagination` | How far the page markers of this document can be trusted: which edge the volume paginates at, and the share of pages whose label something corroborated rather than merely asserted. Free text, meant to be read; the machine-readable form is the sidecar of §6.3. |
 | `note_style` | On which side of the punctuation the volume sets its note numbers (§4.3, Placement): `after`, `before` or `german` (both, by what the note concerns), then the count it was measured from. The first word is the value; a consumer that does not know it reads the anchors as they stand. Absent where the volume has too few anchors to tell. |
-| `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the source printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
+| `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the original printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
 | `enrichments` | The labels of the corrigenda and addenda the document adds to the text (§4.9), separated by semicolons: `enrichments: Engl. Ausg.; 1912; Nachtrag`. A label stands for every one that begins with it. Absent where the document adds none, or only translations, whose labels are known. |
 | `structure` | How the producer read the volume's division: how many depths, which depth carries the chapters, how many headings and where they came from. Free text, meant to be read; the machine-readable form is the sidecar of §6.5. |
 
@@ -230,7 +230,7 @@ form throughout lets a reader proofing the document, or its translation, see
 every anchor the same way; consumers MUST NOT rely on it, since a hand-edited
 master may depart from it.
 
-**Placement.** An anchor stands on the side of the punctuation the source set
+**Placement.** An anchor stands on the side of the punctuation the original set
 its number on: `the end. [^5]` where the print has *end.⁵*, `la fin [^5].`
 where it has *fin⁵.* A producer does not move it to a house style; the
 convention the volume follows is declared in `note_style` (§4.1), measured
@@ -311,7 +311,7 @@ heading, `#` to `######`.
   Its true depth is carried by the structure sidecar (§6.5); a consumer reading
   the document alone reads it as the sixth depth, and one comparing heading
   texts SHOULD disregard an emphasis around the whole of the text.
-- A producer MUST NOT insert a heading whose words the source does not print at
+- A producer MUST NOT insert a heading whose words the original does not print at
   that place, and MUST NOT remove a line that prints a heading's title. A
   running head that repeats a title is furniture and may go; the heading it
   repeats stays. Where the producer cannot tell the two apart, the line stays
@@ -320,7 +320,7 @@ heading, `#` to `######`.
 - The rebuilt table of contents (treatment below) lists every entry with its
   printed designator; entries link to the page anchors of §4.2.
   **(Reserved)** A heading MAY carry a Pandoc identifier `{#…}`; consumers
-  MUST ignore an identifier they do not use, and the translation profile MUST
+  MUST ignore an identifier they do not use, and the source text MUST
   carry it over unchanged.
 
 **Regions.** Beyond running prose, a prepared document treats regions
@@ -394,7 +394,7 @@ further chapters marks those chapters `main` again.
 
 ### 4.5 Escaping
 
-Literal `*` and `_` in the source text are backslash-escaped, so that OCR
+Literal `*` and `_` in the original's text are backslash-escaped, so that OCR
 artefacts can never toggle Markdown emphasis and silently swallow characters.
 A paragraph whose text opens with `#` followed by a blank has that hash
 escaped (`\#`), so that it is never read as a heading.
@@ -405,7 +405,7 @@ sets itself is the one around a heading below the sixth depth (§4.4).
 ### 4.6 The deliverable guarantee
 
 The deliverable MUST NOT contain uncertainty flags (§5) or unresolved
-placeholder syntax of any kind. Doubt is expressed in the review copy and the
+placeholder syntax of any kind. Doubt is expressed in the proof and the
 sidecars — never in the deliverable, whose contract is: *always translatable,
 always chunkable, always valid Pandoc* (“strip and pass”). An unresolved
 footnote appears in the deliverable as a hanging reference (§4.3), which is
@@ -436,7 +436,7 @@ and whose loss invalidates nothing.
 The volume, the page, the occurrence and the note are invariant under
 translation (§7); the wording is not. A consumer holding a translated document
 resolves the page and the note and treats the wording as belonging to the
-source.
+original.
 
 ### 4.8 Images
 
@@ -450,15 +450,15 @@ the document. A consumer looks for it beside the document, then in a folder
 An image is not text. A consumer that indexes or translates text MUST NOT
 take the file name for words, and a translation keeps the line as it stands.
 
-An image in front of the first page marker belongs to the source's first,
+An image in front of the first page marker belongs to the original's first,
 unnumbered page, which in a book is its title page: it is that page, shown.
 It opens the document, the first line after the metadata block, and the title
 page transcribed follows it: the title, then its paragraphs. The
 transcription remains the text a consumer searches and reads aloud. A setting of the document
-(`scriptor typeset`) sets the image as page I, and the next page of the source
+(`scriptor typeset`) sets the image as page I, and the next page of the original
 on its verso where that page is a verso (II, 2); before a recto page (1, 197)
 the title page gets a verso of its own, so that recto and verso stay those of
-the source.
+the original.
 
 ### 4.9 Enrichments
 
@@ -487,15 +487,15 @@ also be a block of its own, such as a line a later edition adds to a list.
 
 The enrichments are text: a consumer that does not know this section reads
 them as the brackets they are, and §4.6 applies. A document that carries them
-is a *study version*; a setting of it MAY leave them out, which gives the
-*reading version*, set them as a series of notes of their own, or leave them
+is a *study edition*; a setting of it MAY leave them out, which gives the
+*reading edition*, set them as a series of notes of their own, or leave them
 in the text (`scriptor typeset` and `scriptor epub`, `--enrichments`). A
 setting that leaves them out says so, and says that a corrected reading then
 stands in the text unmarked.
 
-## 5. Confidence flags (review copy only)
+## 5. Confidence flags (proof only)
 
-The review copy is the deliverable text plus inline flags at the exact
+The proof is the deliverable text plus inline flags at the exact
 positions where the producer was uncertain. Flag syntax (chosen so that
 `\[\?\??FN:` is greppable and cannot collide with `[^N]` or `[p. …]`):
 
@@ -515,7 +515,7 @@ positions where the producer was uncertain. Flag syntax (chosen so that
 - `[?ital]` before an emphasis span is **(reserved)** for uncertain italics.
 - Flags MUST be removable by deleting the bracketed expression (plus one
   optional preceding space); what remains MUST be the deliverable text. This
-  is the strip-and-pass property, and it is what makes the review copy safe to
+  is the strip-and-pass property, and it is what makes the proof safe to
   hand to any Pandoc-speaking tool after manual cleanup.
 
 ## 6. Sidecars
@@ -601,7 +601,7 @@ and still cite half its text as a page it is not on, where the numbers it
 witnessed stop. Sidecars written before the field existed lack it; a consumer MUST
 read its absence as unknown, never as zero.
 
-`pages[].pos` is the channel for the physical page: the ordinal, in the source,
+`pages[].pos` is the channel for the physical page: the ordinal, in the original,
 of the page whose label the marker prints. The document carries no marker of
 its own for it, by design — the marker is the citation address, and there is
 one. Consumers wanting the physical page SHOULD take it from here and MUST NOT
@@ -720,7 +720,7 @@ A note is addressed by `anchor` and `number` (§4.7); for an endnote,
 
 ## 7. The do-not-translate convention (`<dnt>`)
 
-The translation profile protects text that must survive machine translation
+The source text protects text that must survive machine translation
 verbatim — bibliographic references, work titles, URLs — with one marker pair:
 
 ```
@@ -785,11 +785,11 @@ A recognised reference is marked with a Pandoc bracketed span that keeps the
   reference resolved against the book's own bibliography with certainty.
   Resolution is book-internal: `ref` never points outside the document set.
 - Unresolved or uncertain candidates are **never** marked in the deliverable —
-  the text stays untouched, and the doubt appears as a flag in the review copy
+  the text stays untouched, and the doubt appears as a flag in the proof
   (`[?CIT:…]`, grammar analogous to §5) and as a record in the sidecar. A
   reference the bibliography does not know remains prose, not markup. The
   deliverable guarantee (§4.6) applies unchanged.
-- The translation profile MUST protect `.cit` spans of type `r4` as `<dnt>`
+- The source text MUST protect `.cit` spans of type `r4` as `<dnt>`
   (a primary-source reference is never translated) and SHOULD protect the
   span content of type `r3`.
 
@@ -951,7 +951,7 @@ says how to recognise them. Additive in that sense: nothing an older consumer
 relies on is redefined, and no document written before is rewritten.
 While it was a draft, 0.7.0 also gained the `note_style` and `note_form`
 fields (§4.1) and the rule for where an anchor stands against the punctuation
-(§4.3, Placement): as the source set it, which is what the reference producer
+(§4.3, Placement): as the original set it, which is what the reference producer
 has always written. Additive: the fields are optional, and the rule names a
 practice, not a change. It gained the `enrichments` field (§4.1) and the
 enrichments of §4.9 as well. Additive: the brackets were text before and
@@ -960,6 +960,19 @@ before.
 It states, too, that a consumer keeps the lines of the front matter (§4.4),
 which the reference producer has always written line by line and its
 typesetter has always set so.
+
+0.8.0 changes names, not syntax. The printed text a document is made from is
+the *original* throughout; earlier versions also called it the source. The
+copy with the flags is the *proof*, as publishing calls the copy that is
+checked and corrected, and is written as `book.proof.md`; until 0.8.0 it was
+the *review copy*, `book.review.md`, which publishing reads as a copy sent to
+reviewers. A consumer that reads the proof SHOULD also accept `book.review.md`
+in a set written before 0.8.0. `book.translate.md` is the *source text*, the
+term of translation studies for the text a translation is made from; until
+0.8.0 it was the *translation profile*. The file keeps its name. The text with
+its enrichments is the *study edition* and the text without them the *reading
+edition* (§4.9), as publishing distinguishes them; until 0.8.0 they were
+versions.
 
 0.7.0 is the first version released rather than drafted. Every version before
 it was marked a draft and grew while it was one; from 0.7.0 on, what a
@@ -996,6 +1009,6 @@ What each family tool may rely on, stated once:
 - **Translation (archillator, translatio).** `<dnt>` protection per §7; structural markers
   carried over by briefing contract; strip rules that restore a clean target
   document. A citation address therefore survives translation.
-- **Humans.** The review copy and the decision sidecar contain every doubt the
+- **Humans.** The proof and the decision sidecar contain every doubt the
   producer had, each with its candidates and reasons — correcting a flagged
   glyph is a two-second job, and nothing was ever guessed silently on the way.

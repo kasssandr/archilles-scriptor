@@ -1,5 +1,5 @@
 ---
-format_version: 0.7.0
+format_version: 0.8.0
 chunking_strategy: scientific
 pagination: bottom edge, 100% of pages attested
 ---

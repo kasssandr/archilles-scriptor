@@ -180,26 +180,28 @@ def build_parser() -> argparse.ArgumentParser:
 
     ts = sub.add_parser(
         "typeset",
-        help="prepared Markdown -> PDF set page for page, the source's page numbers kept "
+        help="prepared Markdown -> PDF set page for page, the original's page numbers kept "
              "(needs the optional dependencies typst and pypdf)",
     )
     ts.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
     ts.add_argument("--out", type=Path, default=None,
                     help="output PDF (default: <src stem>.<profile>.pdf in the current directory)")
-    ts.add_argument("--profile", choices=("reference", "tablet", "synopse"), default="reference",
-                    help="reference: one page per source page, 50a/50b where one is not enough; "
-                         "tablet: two pages per source page, a left and b right; "
-                         "synopse: one page per source page, as long as it needs, to read "
-                         "beside the original on a screen")
-    ts.add_argument("--source-pages", type=Path, default=None,
-                    help="pagination sidecar saying which page of the source PDF carries which "
+    ts.add_argument("--profile", choices=("page_for_page", "tablet", "parallel"),
+                    default="page_for_page",
+                    type=lambda v: {"reference": "page_for_page", "synopse": "parallel"}.get(v, v),
+                    help="page_for_page: one page per page of the original, 50a/50b where one "
+                         "is not enough; tablet: two pages per page of the original, a left and "
+                         "b right; parallel: a parallel text, one page per page of the original, "
+                         "as long as it needs, to read beside the original on a screen")
+    ts.add_argument("--pagination", "--source-pages", dest="pagination", type=Path, default=None,
+                    help="pagination sidecar saying which page of the original's PDF carries which "
                          "label (default: the master's own); a translation names its original's")
     ts.add_argument("--original", type=Path, default=None,
-                    help="with --profile synopse: the original's PDF, set in front of every page "
+                    help="with --profile parallel: the original's PDF, set in front of every page "
                          "so that a viewer showing two pages shows original and translation side "
                          "by side (one file, readable offline)")
     ts.add_argument("--overrun", choices=("extended", "extra"), default="extended",
-                    help="with --profile synopse, a page that needs more room than the "
+                    help="with --profile parallel, a page that needs more room than the "
                          "original's: extended runs as long as it needs; extra keeps the "
                          "original's proportions and runs on to an extra page (50a, 50b), "
                          "beside which the original's page stands again")
@@ -210,15 +212,15 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--no-title-page", action="store_true",
                     help="leave out the title page with its provenance note")
     ts.add_argument("--flow", action="store_true",
-                    help="let the text run on without the source's pages: footnotes where "
-                         "cited, the source's page breaks marked in the text, pages counted "
-                         "from 1 (cite by the source)")
+                    help="let the text run on without the original's pages: footnotes where "
+                         "cited, the original's page breaks marked in the text, pages counted "
+                         "from 1 (cite by the original)")
     ts.add_argument("--marks", choices=("inline", "margin"), default="inline",
-                    help="with --flow, where the source's page numbers stand: inline in "
+                    help="with --flow, where the original's page numbers stand: inline in "
                          "brackets, or in the outer margin with a stroke in the text")
     ep = sub.add_parser(
         "epub",
-        help="prepared Markdown -> EPUB 3 that flows and keeps the source's pages "
+        help="prepared Markdown -> EPUB 3 that flows and keeps the original's pages "
              "(page list, numbers in brackets) and notes as pop-ups with their printed numbers",
     )
     ep.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
@@ -229,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     dx = sub.add_parser(
         "docx",
         help="prepared Markdown -> Word document for further work: the text runs on, the "
-             "source's pages in brackets and as bookmarks, the notes as real footnotes "
+             "original's pages in brackets and as bookmarks, the notes as real footnotes "
              "with their printed numbers",
     )
     dx.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
@@ -240,16 +242,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     for parser in (ts, ep, dx):
         parser.add_argument(
-            "--enrichments", "--additions", dest="additions",
+            "--enrichments", "--additions", dest="enrichments",
             choices=("notes", "inline", "none"), default="notes",
             help="what is added to the text beyond the author's: translations ([Transl.: …]) "
                  "and the corrigenda and addenda whose labels the master declares in its "
-                 "'enrichments' field ([1912: …], [Engl. Ausg.: …]). notes (the study version) "
+                 "'enrichments' field ([1912: …], [Engl. Ausg.: …]). notes (the study edition) "
                  "sets them as a series of notes of their own, lettered a, b, c through the "
                  "volume (after z from a again; Russian letters in a Russian text), one of up "
                  "to four words and a line of its own staying in the text; inline leaves them "
                  "all in the text, as the master has them; none leaves them out (the reading "
-                 "version)")
+                 "edition)")
         parser.add_argument(
             "--note-style", choices=("auto", "original", "target", "after", "before"),
             default="auto",
@@ -266,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--no-running-heads", action="store_true",
                     help="leave the head of the page empty (by default the volume's title "
                          "stands on the left-hand page, the chapter on the right; not in the "
-                         "synopse profile)")
+                         "parallel profile)")
     ts.add_argument("--check", action="store_true",
                     help="accept the PDF by PdfCraft's accessibility check (pdfcraft-cli on the "
                          "PATH or in PDFCRAFT_CLI); exit 1 if it fails")
@@ -444,17 +446,17 @@ def _dispatch(args, parser) -> int:
         return typeset.main(args.src, args.out, args.profile, args.size,
                             not args.no_title_page, args.lang, flow=args.flow,
                             marks=args.marks, check=args.check,
-                            source_pages=args.source_pages, original=args.original,
-                            note_style=args.note_style, added=args.additions,
+                            pagination=args.pagination, original=args.original,
+                            note_style=args.note_style, enrichments=args.enrichments,
                             running_heads=not args.no_running_heads,
                             note_form=args.note_form, overrun=args.overrun)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
-        return epub.main(args.src, args.out, args.lang, args.note_style, args.additions,
+        return epub.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
                          args.note_form)
     elif args.cmd == "docx":
         from scriptor.typeset import docx
-        return docx.main(args.src, args.out, args.lang, args.note_style, args.additions,
+        return docx.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
                          args.note_form)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)

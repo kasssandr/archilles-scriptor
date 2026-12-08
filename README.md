@@ -64,7 +64,7 @@ between two markers it did recognise, and it knows `&` is a glyph a superscript
 [^3]: Seventh note.
 ```
 
-and the review one, identical except for the flag:
+and the proof, identical except for the flag:
 
 ```markdown
 [p. 1] Firstly [^1] then the work&[?FN:6|&] and later [^2][^3] the conclusion ...
@@ -73,7 +73,7 @@ and the review one, identical except for the flag:
 The clean file never carries a flag, so it stays valid Pandoc and stays
 translatable. Note 6 survives there with a synthetic anchor at the last
 position its lost marker could occupy — just before marker 7 — rather than
-being dropped or attached to a guess. The doubt lives in the review file, in an
+being dropped or attached to a guess. The doubt lives in the proof, in an
 audit sidecar, and in a decision file you can answer with one keystroke (see
 below). Correcting one flagged glyph is a two-second job. Finding it yourself in
 a 400-page volume is not.
@@ -82,7 +82,7 @@ a 400-page volume is not.
 
 Working: three text ingestion paths, the reflow, Pandoc footnotes, the
 confidence layer, within-document glyph learning that carries across a
-corrected corpus, the decision loop, a translation profile, and a DOCX footnote
+corrected corpus, the decision loop, the source text for a translation, and a DOCX footnote
 binder; and it sets a master as a PDF, an EPUB or a Word document. 1,891 tests,
 about 26,000 lines of Python. It has been run against real
 volumes (Baynes, *Byzantium*; Snell, *Die Entdeckung des Geistes*), which is
@@ -113,7 +113,7 @@ scriptor all book.pdf --out book.md
 | File | Contents |
 |---|---|
 | `book.md` | Clean Pandoc Markdown, no flags. This is what you feed a translator or a vector store. |
-| `book.review.md` | The same text plus inline uncertainty flags. This is the file you read. |
+| `book.proof.md` | The proof: the same text plus inline uncertainty flags. This is the file you read. |
 | `book.md.audit.txt` | One line per uncertain footnote: page, confidence class, candidate glyphs with scores and the reason each was scored that way. Plus a run summary, so you know before you start whether the volume needs two corrections or two hundred. |
 | `book.md.decisions.txt` | The still-open choices, one line per candidate, each with an empty box. This is the file you edit. |
 | `book.md.pagination.json`, `.txt` | Where every page label came from: printed on the page, confirmed by the contents, or merely counted. |
@@ -176,7 +176,7 @@ the answer does not add up.
 An unclaimed footnote is classified by what the candidate search finds in the
 gap:
 
-| Class | Meaning | In the review file |
+| Class | Meaning | In the proof |
 |---|---|---|
 | certain | Marker present, sequence intact. | Set cleanly, no flag. |
 | suggested | Exactly one plausible candidate. | `[?FN:6\|&]` |
@@ -213,7 +213,7 @@ A glyph the volume repeats says so in the decision file:
 ```
 
 The effect is not subtle. A gap holding both `z` and `Z` is a coin toss to the
-flat table — two rivals, equal scores, and the review file asks you to choose.
+flat table — two rivals, equal scores, and the proof asks you to choose.
 With the book's own statistics the choice is already made: one flag instead of
 two, and `z` ranked first rather than whichever happened to come earlier in the
 line. Since the decision file's `cand 1` means "the best candidate", getting that
@@ -320,28 +320,28 @@ number. Running it twice changes nothing the second time.
 ```bash
 scriptor typeset book.md                          # PDF, page for page
 scriptor typeset book.md --flow --marks margin    # PDF that runs on
-scriptor typeset book.de.md --profile synopse --original book.pdf --overrun extra
+scriptor typeset book.de.md --profile parallel --original book.pdf --overrun extra
 scriptor epub book.md                             # EPUB 3
 scriptor docx book.md                             # Word
 ```
 
-Every setting keeps what a scholar cites by: the printed page of the source
-and the printed number of a note. `typeset` sets each page of the source on a
-page of its own (`reference`), on two pages for a tablet held sideways
-(`tablet`), or beside the original (`synopse`). There a page that needs more
+Every setting keeps what a scholar cites by: the printed page of the original
+and the printed number of a note. `typeset` sets each page of the original on a
+page of its own (`page_for_page`), on two pages for a tablet held sideways
+(`tablet`), or beside the original as a parallel text (`parallel`). There a page that needs more
 room than the original's either runs as long as it needs (`--overrun
 extended`) or keeps the original's size and runs on to an extra page, beside
 which the original's page stands again (`--overrun extra`). With `--flow` the
-text runs on and the source's page numbers stand in the text or the margin.
-The EPUB flows too and knows the source's pages in its page list. The Word
+text runs on and the original's page numbers stand in the text or the margin.
+The EPUB flows too and knows the original's pages in its page list. The Word
 document is for further work: its notes are real footnotes, which Word counts
-itself where the source counts on, in a section of their own where the source
-begins again from 1; the source's pages are bookmarks.
+itself where the original counts on, in a section of their own where the original
+begins again from 1; the original's pages are bookmarks.
 
 Enrichments, the translations, corrigenda and addenda a later hand adds in
 brackets with a label (spec §4.9), are a series of lettered notes in the study
-version (`--enrichments notes`, the default), stay in the text (`inline`), or
-are left out, which gives the reading version (`none`).
+edition (`--enrichments notes`, the default), stay in the text (`inline`), or
+are left out, which gives the reading edition (`none`).
 
 On the back of the title page every setting keeps the original's imprint line
 by line, cites the original in the volume's language, and says how it was set:
@@ -360,7 +360,7 @@ A run's files, kept together in one folder, are a *bundle*
 reaches the tools that use it. [Archilles](https://github.com/kasssandr/archilles)
 keeps one per book inside the library, at `<library>/.archilles/scriptor/<book id>/`,
 and where it finds one it indexes the master instead of reading the PDF. The
-book keeps its metadata and annotations; only the text source changes. The
+book keeps its metadata and annotations; only the base text changes. The
 same text is what Archillator translates and what you read.
 
 Four things follow for scriptor.
@@ -466,7 +466,7 @@ src/scriptor/
     footnotes.py        # binding logic
   typeset/
     model.py            # the master as blocks, runs and notes, for every setting
-    additions.py        # enrichments: found, lettered, short ones kept in the text
+    enrichments.py      # found, lettered, short ones kept in the text
     colophon.py         # what a setting says about itself, in German or English
     template.typ        # the Typst template of the PDF settings
     epub.py             # EPUB 3

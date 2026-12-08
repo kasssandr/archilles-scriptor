@@ -9,7 +9,7 @@ import pymupdf
 import pytest
 
 from scriptor.extract import ask
-from scriptor.page import Box, Line, SourcePage, Span, dumps
+from scriptor.page import Box, Line, PageModel, Span, dumps
 from scriptor.reflow import witness as w
 
 
@@ -25,7 +25,7 @@ def _book(tmp_path, pages=3):
     for n in range(1, pages + 1):
         line = Line([Span("Text of the page with a note.", Box(40, 70, 200, 82), 11.0)],
                     Box(40, 70, 200, 82), 82.0)
-        (folder / f"{n:08d}.json").write_text(dumps(SourcePage(n, [line], 400, 600)),
+        (folder / f"{n:08d}.json").write_text(dumps(PageModel(n, [line], 400, 600)),
                                              encoding="utf-8")
     return pdf, folder
 

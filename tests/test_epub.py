@@ -69,5 +69,5 @@ def test_verse_and_tables_keep_their_form(tmp_path):
     _, _, texts = _book(tmp_path)
     body = "".join(texts.values())
     assert '<blockquote class="verse"><p>Erste Zeile,</p><p>zweite Zeile.</p>' in body
-    assert '<p class="stanza">Neue Strophe.</p><p class="source">Ps 1,1</p>' in body
+    assert '<p class="stanza">Neue Strophe.</p><p class="attribution">Ps 1,1</p>' in body
     assert "<thead><tr><th>Kopf</th><th>Spalte</th></tr></thead>" in body

@@ -27,7 +27,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from scriptor.page import Line, SourcePage
+from scriptor.page import Line, PageModel
 from scriptor.reflow.columns import Gutter, reading_order
 from scriptor.reflow.pagelabel import decode_label
 
@@ -107,7 +107,7 @@ class PageLines:
                          self.emphases[k:])
 
 
-def _passthrough(page: SourcePage) -> Reconstruction:
+def _passthrough(page: PageModel) -> Reconstruction:
     return Reconstruction(
         lines=[line.text for line in page.lines],
         measured=False,
@@ -387,7 +387,7 @@ def _raised_beside(num: Line, line: list[Line], ratio: float) -> bool:
 
 
 def reconstruct(
-    page: SourcePage,
+    page: PageModel,
     *,
     tolerance: float = BASELINE_TOLERANCE,
     gutter: Gutter | None = None,
@@ -415,7 +415,7 @@ def reconstruct(
     sideways = [ln for ln in page.lines if _sideways(ln)]
     counted = _margin_line_numbers(upright, tolerance)
     upright = [ln for i, ln in enumerate(upright) if i not in counted]
-    page = SourcePage(
+    page = PageModel(
         index=page.index, lines=upright, width=page.width, height=page.height,
         source=page.source, label=page.label,
     )
@@ -481,7 +481,7 @@ class EdgeLine:
     size: float | None
 
 
-def edge_lines(page: SourcePage, *, tolerance: float = BASELINE_TOLERANCE
+def edge_lines(page: PageModel, *, tolerance: float = BASELINE_TOLERANCE
                ) -> list[EdgeLine]:
     """The topmost and bottommost printed line of ``page``.
 
@@ -526,7 +526,7 @@ def edge_lines(page: SourcePage, *, tolerance: float = BASELINE_TOLERANCE
     return [edge_of(clusters[0], "top"), edge_of(clusters[-1], "bottom")]
 
 
-def _text_under(page: SourcePage, box: Box) -> str:
+def _text_under(page: PageModel, box: Box) -> str:
     """The text whose spans sit inside ``box``, in reading order.
 
     By the middle of each span, not by overlap: a link rectangle is drawn snugly
@@ -545,7 +545,7 @@ def _text_under(page: SourcePage, box: Box) -> str:
     return " ".join(text for _x, text in sorted(parts)).strip()
 
 
-def linked_lines(page: SourcePage) -> list[tuple[int, str]]:
+def linked_lines(page: PageModel) -> list[tuple[int, str]]:
     """``(target, reference)`` for the page reference of each linked line.
 
     A contents entry is linked in pieces. Josephus and Jesus makes each entry

@@ -5,7 +5,7 @@ by glyph, as hOCR with ``hocr_char_boxes`` reports it.
 """
 from collections import Counter
 
-from scriptor.page import Box, Glyph, Line, SourcePage, Span
+from scriptor.page import Box, Glyph, Line, PageModel, Span
 from scriptor.reflow import decisions as dec
 from scriptor.reflow import witness as w
 from scriptor.reflow.confidence import GlyphEvidence
@@ -40,8 +40,8 @@ def _line(text: str, size: float = 10.0) -> Line:
     return Line(spans, Box(10.0, BASE - 2 * XH, x, BASE), BASE, None, glyphs)
 
 
-def _page(*lines: str) -> SourcePage:
-    return SourcePage(index=7, lines=[_line(t) for t in lines])
+def _page(*lines: str) -> PageModel:
+    return PageModel(index=7, lines=[_line(t) for t in lines])
 
 
 # --- 1. where: raised marks ---------------------------------------------------

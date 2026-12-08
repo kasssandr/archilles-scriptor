@@ -86,8 +86,8 @@ def test_a_quote_of_several_lines_is_verse_with_stanzas_and_a_source(tmp_path):
     verse = [b for b in blocks if b["t"] == "quote" and b.get("verse")]
     assert [_text(b["runs"]) for b in verse] == ["Erste Zeile,", "zweite Zeile.", "Neue Strophe."]
     assert [b["gap"] for b in verse] == ["first", "", "stanza"]
-    source = next(b for b in blocks if b["t"] == "source")
-    assert _text(source["runs"]) == "Ps 1,1" and source["end"] is True
+    attribution = next(b for b in blocks if b["t"] == "attribution")
+    assert _text(attribution["runs"]) == "Ps 1,1" and attribution["end"] is True
     prose = [b for b in blocks if b["t"] == "quote" and not b.get("verse")]
     assert [_text(b["runs"]) for b in prose] == ["Ein Prosazitat in einer Zeile."]
 
@@ -168,7 +168,7 @@ def test_an_author_list_in_the_front_matter_is_read(tmp_path):
 
 # the labels ----------------------------------------------------------------
 
-def test_labels_count_the_pages_a_source_page_ran_over_to():
+def test_labels_count_the_pages_a_page_of_the_original_ran_over_to():
     marks = [{"label": "1", "page": 2}, {"label": "2", "page": 3}, {"label": "3", "page": 5}]
     labels, overflow = _labels(marks, 5, per_page=1)
     assert labels == ["", "1", "2a", "2b", "3"]
@@ -184,7 +184,7 @@ def test_tablet_labels_always_carry_a_letter():
 
 # a real setting --------------------------------------------------------------
 
-def test_a_master_is_set_with_the_source_page_numbers_as_pdf_labels(tmp_path):
+def test_a_master_is_set_with_the_original_page_numbers_as_pdf_labels(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -193,7 +193,7 @@ def test_a_master_is_set_with_the_source_page_numbers_as_pdf_labels(tmp_path):
     body = (f"[p. 1]\n\n# Kapitel\n\nKurz [^1].\n\n[p. 2]\n\n{long}\n\n[p. 3]\n\nEnde.\n\n"
             "[^1]: Eine Note.\n")
     out = tmp_path / "book.pdf"
-    report = typeset(_master(tmp_path, body), out, "reference", size=10.5, title_page=False)
+    report = typeset(_master(tmp_path, body), out, "page_for_page", size=10.5, title_page=False)
     reader = pypdf.PdfReader(str(out))
     labels = [reader.page_labels[i] for i in range(len(reader.pages))]
     assert labels[0] == "1" and labels[-1] == "3"
@@ -220,7 +220,7 @@ def test_the_reference_size_goes_down_until_no_page_runs_over(tmp_path, monkeypa
         "missing_images": []})
     monkeypatch.setattr("pypdf.PdfReader", lambda *a: type("R", (), {"pages": [], "pdf_header": "%PDF-1.7"})())
     monkeypatch.setattr("pypdf.PdfWriter", lambda **k: _NullWriter())
-    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "reference")
+    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "page_for_page")
     assert report.size == 10 and not report.overflow
     # The tablet keeps its pages in step by itself (four, never three): the
     # share is enough there.
@@ -407,7 +407,7 @@ def test_a_title_image_before_a_recto_page_gets_a_verso_of_its_own(tmp_path):
     master = _master(tmp_path, "# Aufsatz\n\n![[titel.png]]\n\n[p. 197]\n\nText.\n\n[p. 198]\n\nWeiter.\n")
     assert document_model(master)["blocks"][0]["own_verso"] is True
     out = tmp_path / "a.pdf"
-    typeset(master, out, "reference", size=10.5)
+    typeset(master, out, "page_for_page", size=10.5)
     reader = pypdf.PdfReader(str(out))
     assert [reader.page_labels[i] for i in range(len(reader.pages))] == ["i", "ii", "197", "198"]
 
@@ -435,7 +435,7 @@ def test_a_title_image_is_set_as_page_i_and_the_text_begins_on_its_verso(tmp_pat
     (tmp_path / "titel.png").write_bytes(PNG)
     body = "# Das Buch\n\n![[titel.png]]\n\n[p. II]\n\nGedruckt in Wien.\n\n[p. III]\n\nGewidmet.\n\n[p. 1]\n\nText.\n"
     out = tmp_path / "book.pdf"
-    typeset(_master(tmp_path, body, extra='title: "Das Buch"\n'), out, "reference", size=10.5)
+    typeset(_master(tmp_path, body, extra='title: "Das Buch"\n'), out, "page_for_page", size=10.5)
     reader = pypdf.PdfReader(str(out))
     assert [reader.page_labels[i] for i in range(len(reader.pages))] == ["I", "II", "III", "1"]
     assert "Gedruckt in Wien" in reader.pages[1].extract_text()
@@ -451,7 +451,7 @@ def test_a_flowing_setting_counts_its_own_pages(tmp_path):
     long = " ".join(["Ein Satz, der die Seite füllt und weiterläuft."] * 160)
     body = f"[p. 1]\n\n# Kapitel\n\nKurz [^1].\n\n[p. 2]\n\n{long}\n\n[p. 3]\n\nEnde.\n\n[^1]: Eine Note.\n"
     out = tmp_path / "book.pdf"
-    report = typeset(_master(tmp_path, body), out, "reference", size=10.5, flow=True)
+    report = typeset(_master(tmp_path, body), out, "page_for_page", size=10.5, flow=True)
     reader = pypdf.PdfReader(str(out))
     labels = [reader.page_labels[i] for i in range(len(reader.pages))]
     assert labels[:3] == ["i", "ii", "1"] and labels[-1] == str(len(labels) - 2)
@@ -466,7 +466,7 @@ def test_margin_marks_set_the_page_number_beside_the_line(tmp_path):
 
     body = "[p. 1]\n\nEin Satz läuft [p. 2] weiter.\n"
     out = tmp_path / "book.pdf"
-    typeset(_master(tmp_path, body), out, "reference", size=10.5, flow=True, marks="margin")
+    typeset(_master(tmp_path, body), out, "page_for_page", size=10.5, flow=True, marks="margin")
     text = pypdf.PdfReader(str(out)).pages[2].extract_text()
     assert "|" in text and "[2]" not in text and "2" in text.replace("1", "")
 
@@ -513,9 +513,9 @@ def test_without_the_checker_nothing_is_passed(monkeypatch, tmp_path):
     assert not result.checked and not result.ok and "PDFCRAFT_CLI" in result.text()
 
 
-# synopse -------------------------------------------------------------------------------
+# parallel text -------------------------------------------------------------------------
 
-def test_the_synopse_with_its_original_is_one_file_of_spreads(tmp_path):
+def test_the_parallel_text_with_its_original_is_one_file_of_spreads(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -533,17 +533,17 @@ def test_the_synopse_with_its_original_is_one_file_of_spreads(tmp_path):
     (tmp_path / "book.md.pagination.json").write_text(json.dumps(
         {"version": 1, "profile": {}, "segments": [], "pages": pages, "rejected": []}), encoding="utf-8")
     out = tmp_path / "book.pdf"
-    typeset(master, out, "synopse", title_page=False, original=original)
+    typeset(master, out, "parallel", title_page=False, original=original)
     reader = pypdf.PdfReader(str(out))
     assert [reader.page_labels[i] for i in range(len(reader.pages))] == ["1", "1", "2", "2", "3", "3"]
     widths = [float(p.mediabox.width) for p in reader.pages]
     assert widths[0::2] == [500, 500, 500] and all(x != 500 for x in widths[1::2])
     assert reader.page_layout == "/TwoPageLeft"
     with pytest.raises(ValueError):
-        typeset(master, tmp_path / "x.pdf", "reference", original=original)
+        typeset(master, tmp_path / "x.pdf", "page_for_page", original=original)
 
 
-def test_the_synopse_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_path):
+def test_the_parallel_text_sets_each_page_of_the_original_on_one_page_as_long_as_it_needs(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -552,17 +552,17 @@ def test_the_synopse_sets_each_source_page_on_one_page_as_long_as_it_needs(tmp_p
     body = f"[p. 1]\n\nKurz.\n\n[p. 2]\n\n{long}\n\n[p. 3]\n\nEnde.\n"
     master = _master(tmp_path, body, labels=["1", "2", "3"])
     out = tmp_path / "book.pdf"
-    report = typeset(master, out, "synopse", title_page=False)
+    report = typeset(master, out, "parallel", title_page=False)
     reader = pypdf.PdfReader(str(out))
     labels = [reader.page_labels[i] for i in range(len(reader.pages))]
     heights = [float(p.mediabox.height) for p in reader.pages]
     assert labels == ["1", "2", "3"] and not report.overflow
     assert heights[1] > 2 * heights[0]
     # Which page of the source PDF each label stands for, from the sidecar.
-    assert json.loads(reader.metadata["/ScriptorSourcePages"]) == [["1", 1], ["2", 2], ["3", 3]]
+    assert json.loads(reader.metadata["/ScriptorOriginalPages"]) == [["1", 1], ["2", 2], ["3", 3]]
 
 
-def test_the_synopse_with_extra_pages_has_the_size_of_the_originals(tmp_path):
+def test_the_parallel_text_with_extra_pages_has_the_size_of_the_originals(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -577,7 +577,7 @@ def test_the_synopse_with_extra_pages_has_the_size_of_the_originals(tmp_path):
     master = _master(tmp_path, body, labels=["1", "2", "3"])
 
     alone = tmp_path / "alone.pdf"
-    report = typeset(master, alone, "synopse", title_page=False, overrun="extra")
+    report = typeset(master, alone, "parallel", title_page=False, overrun="extra")
     reader = pypdf.PdfReader(str(alone))
     labels = [reader.page_labels[i] for i in range(len(reader.pages))]
     assert labels[0] == "1" and labels[-1] == "3" and report.overflow == ["2"]
@@ -588,7 +588,7 @@ def test_the_synopse_with_extra_pages_has_the_size_of_the_originals(tmp_path):
     assert "extra page" in report.text()
 
     out = tmp_path / "book.pdf"
-    typeset(master, out, "synopse", title_page=False, overrun="extra", original=original)
+    typeset(master, out, "parallel", title_page=False, overrun="extra", original=original)
     reader = pypdf.PdfReader(str(out))
     spread = [reader.page_labels[i] for i in range(len(reader.pages))]
     assert spread[:2] == ["1", "1"] and spread[-2:] == ["3", "3"]
@@ -601,7 +601,7 @@ def test_the_synopse_with_extra_pages_has_the_size_of_the_originals(tmp_path):
              for p in reader.pages[1::2]}
     assert sizes == {(400, 640)}
     with pytest.raises(ValueError):
-        typeset(master, tmp_path / "x.pdf", "reference", overrun="extra")
+        typeset(master, tmp_path / "x.pdf", "page_for_page", overrun="extra")
 
 
 def test_a_running_head_carries_the_main_title_cut_at_a_word():
@@ -616,3 +616,9 @@ def test_a_running_head_carries_the_main_title_cut_at_a_word():
     words = " ".join(["Wort"] * 20)
     cut = running_head(words)
     assert cut.endswith(" …") and len(cut) <= 62 and "Wor …" not in cut
+
+
+def test_the_profiles_old_names_are_still_understood(tmp_path):
+    from scriptor.typeset import ALIASES, PROFILES
+    assert ALIASES == {"reference": "page_for_page", "synopse": "parallel"}
+    assert all(new in PROFILES for new in ALIASES.values())

@@ -12,7 +12,7 @@ centred heading or deep quotation is not one), and a line continuing a
 hyphenated word can never start a paragraph.
 """
 
-from scriptor.page import Box, Line, Span, SourcePage
+from scriptor.page import Box, Line, Span, PageModel
 from scriptor.reflow.textlines import mark_indent_breaks, reconstruct
 
 
@@ -22,7 +22,7 @@ def _frag(text, x0, baseline, size=9.0):
 
 
 def test_reconstruct_reports_the_left_edge_per_printed_line():
-    page = SourcePage(index=1, width=300.0, height=400.0, lines=[
+    page = PageModel(index=1, width=300.0, height=400.0, lines=[
         _frag("Eine Zeile am linken Rand.", 31.3, 50.0),
         _frag("Eine eingerueckte Zeile.", 40.1, 62.0),
     ])
@@ -145,7 +145,7 @@ def test_full_width_paragraph_ends_break_end_to_end(tmp_path):
     lines.append(_frag(prose_b[0], 40.1, y)); y += 12.0
     for t in prose_b[1:]:
         lines.append(_frag(t, 31.3, y)); y += 12.0
-    page = SourcePage(index=1, width=300.0, height=400.0, source="pymupdf", lines=lines)
+    page = PageModel(index=1, width=300.0, height=400.0, source="pymupdf", lines=lines)
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
     (pages_dir / "00000001.json").write_text(dumps(page), encoding="utf-8")

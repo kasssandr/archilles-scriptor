@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pymupdf
 
-from scriptor.page import SourcePage, loads
+from scriptor.page import PageModel, loads
 from scriptor.reflow.witness import ASKED_FILE, BODY_SHARE, IMAGE_DIR, _body_size
 
 MODEL = "gemini-3.8-flash"
@@ -85,7 +85,7 @@ def api_key() -> str | None:
     return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or None
 
 
-def text_block(page: pymupdf.Page, layer: SourcePage, dpi: int = DPI) -> bytes:
+def text_block(page: pymupdf.Page, layer: PageModel, dpi: int = DPI) -> bytes:
     """The page's running text as a grey PNG: the lines set in the body size,
     from the first to the last. The notes below are left out -- they are not
     where the markers are, and they hold numbers that would mislead."""

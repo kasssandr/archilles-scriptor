@@ -11,7 +11,7 @@ import json
 import pytest
 
 from scriptor.document import load_bundle
-from scriptor.page import Box, Line, Span, SourcePage, dumps
+from scriptor.page import Box, Line, Span, PageModel, dumps
 from scriptor.reflow.core import main
 
 
@@ -59,7 +59,7 @@ def _volume(tmp_path, headings=HEADINGS, pages=30):
             if k == len(PROSE) - 1 and i + 1 in headings:
                 text = "Damit endet er."
             lines.append(_frag(text, y + k * 12))
-        page = SourcePage(index=i, width=300.0, height=200.0 + 12 * len(PROSE), source="pymupdf", lines=lines)
+        page = PageModel(index=i, width=300.0, height=200.0 + 12 * len(PROSE), source="pymupdf", lines=lines)
         (pages_dir / f"{i:08d}.json").write_text(dumps(page), encoding="utf-8")
     out = tmp_path / "buch.md"
     main(str(pages_dir), str(out))
@@ -124,7 +124,7 @@ def test_both_masters_declare_the_same_division(tmp_path):
         return next(ln for ln in path.read_text(encoding="utf-8").splitlines()
                     if ln.startswith("structure:"))
 
-    assert line(out) == line(tmp_path / "buch.review.md")
+    assert line(out) == line(tmp_path / "buch.proof.md")
 
 
 def test_a_volume_without_a_heading_declares_no_division(tmp_path):

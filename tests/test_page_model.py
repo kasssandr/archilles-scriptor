@@ -1,6 +1,6 @@
 import pytest
 
-from scriptor.page import SCHEMA_VERSION, Box, Glyph, Line, Span, SourcePage, dumps, loads
+from scriptor.page import SCHEMA_VERSION, Box, Glyph, Line, Span, PageModel, dumps, loads
 
 
 def test_line_text_joins_spans_without_separator():
@@ -18,12 +18,12 @@ def test_line_size_is_none_without_measurements():
 
 
 def test_page_text_joins_lines_with_newlines():
-    page = SourcePage(index=1, lines=[Line(spans=[Span("alpha")]), Line(spans=[])])
+    page = PageModel(index=1, lines=[Line(spans=[Span("alpha")]), Line(spans=[])])
     assert page.text == "alpha\n"
 
 
 def test_round_trip_preserves_the_page():
-    page = SourcePage(
+    page = PageModel(
         index=286,
         source="pymupdf",
         width=595.0,
@@ -42,7 +42,7 @@ def test_round_trip_preserves_the_page():
 
 
 def test_round_trip_preserves_an_optional_glyph_trail():
-    page = SourcePage(
+    page = PageModel(
         index=1,
         lines=[Line(spans=[Span("42")],
                     glyphs=[Glyph("4", Box(1, 2, 3, 4), confidence=0.91),
@@ -52,7 +52,7 @@ def test_round_trip_preserves_an_optional_glyph_trail():
 
 
 def test_absent_measurements_are_omitted_not_null():
-    page = SourcePage(index=1, lines=[Line(spans=[Span("no geometry here")])])
+    page = PageModel(index=1, lines=[Line(spans=[Span("no geometry here")])])
     text = dumps(page)
     assert "null" not in text
     assert "box" not in text
