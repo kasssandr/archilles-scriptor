@@ -38,6 +38,7 @@ h1 { font-size: 1.4em; margin: 1.5em 0 1em; }
 h2 { font-size: 1em; font-style: italic; font-weight: normal; margin: 1.4em 0 0.6em; }
 h3, h4, h5, h6 { font-size: 1em; font-variant: small-caps; font-weight: normal; margin: 1.2em 0 0.5em; }
 p { margin: 0; text-indent: 1.2em; text-align: justify; }
+p.entry { text-indent: -1.5em; padding-left: 1.5em; }
 p.first, h1 + p, h2 + p, h3 + p, h4 + p, blockquote + p, table + p, ul + p, figure + p { text-indent: 0; }
 .pg { font-size: 0.7em; color: #6e6e6e; font-style: normal; font-weight: normal; }
 sup.ref { font-size: 0.7em; line-height: 0; }
@@ -227,7 +228,8 @@ class _Writer:
                 self.heading(b)
                 first_para = True
             elif t == "para":
-                cls = ' class="first"' if first_para or b.get("cont") else ""
+                cls = (' class="entry"' if b.get("entry") else
+                       ' class="first"' if first_para or b.get("cont") else "")
                 self.emit(f"<p{cls}>{self.runs(b['runs'])}</p>")
                 first_para = False
             elif t == "quote":

@@ -48,6 +48,10 @@ TABLE_LINE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 TABLE_RULE_RE = re.compile(r"^[ \t]*\|(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*$")
 ITEM_RE = re.compile(r"^([ \t]*)[-*+][ \t]+(.*)$")
 QUOTE_RE = re.compile(r"^>[ \t]?(.*)$")
+# Regions whose paragraphs are entries: set with a hanging indent, so that the
+# word an entry is found by (an author, a keyword) stands out at the left.
+ENTRY_REGIONS = ("bibliography", "index", "abbreviations")
+
 IMAGE_RE = re.compile(
     r"^!\[\[(?P<wiki>[^\]|\n]+)(?:\|[^\]\n]*)?\]\]$"
     r"|^!\[(?P<alt>[^\]\n]*)\]\((?P<path><[^>\n]+>|[^)\s]+)(?:[ \t]+\"[^\"\n]*\")?\)$"
@@ -834,6 +838,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         for b in _block(inline, block, region):
             if region != "main" and b["t"] != "page":
                 b["region"] = region
+            if b["t"] == "para" and region in ENTRY_REGIONS:
+                b["entry"] = True
             blocks.append(b)
         # Emphasis does not run on over a block boundary: an unclosed "*" is a
         # stray asterisk, not italics for the rest of the book.
