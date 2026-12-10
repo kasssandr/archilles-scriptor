@@ -99,6 +99,14 @@ def test_a_contents_page_becomes_a_table_of_contents(tmp_path):
     assert doc.index("TOCHeading") < doc.index("Erstes Kapitel</w:t>")
 
 
+def test_a_bibliography_entry_hangs(tmp_path):
+    body = "[p. 1]\n\n# Kapitel\n\nText.\n\n[region: bibliography]\n\n# Literatur\n\nAbel, A., Ein Buch.\n"
+    write_docx(_master(tmp_path, body), tmp_path / "book.docx")
+    parts = _parts(tmp_path / "book.docx")
+    assert re.search(r'<w:pStyle w:val="Entry"/></w:pPr><w:r>.*?Abel, A\., Ein Buch\.', parts["word/document.xml"])
+    assert 'w:styleId="Entry"' in parts["word/styles.xml"]
+
+
 def test_the_command_is_there():
     from scriptor.cli import build_parser
 

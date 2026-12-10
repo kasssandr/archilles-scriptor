@@ -258,7 +258,7 @@ class _Writer:
                 self.heading(b)
                 first = True
             elif t == "para":
-                self.para(self.runs(b["runs"]),
+                self.para(self.runs(b["runs"]), "Entry" if b.get("entry") else
                           "FirstParagraph" if first or b.get("cont") else None)
                 first = False
             elif t == "quote":
@@ -433,6 +433,7 @@ def _styles(tag: str) -> str:
                based="Quote")
         + para("QuoteAttribution", "Quote Attribution", '<w:spacing w:after="120"/><w:ind w:right="567" '
                'w:firstLine="0"/><w:jc w:val="right"/>', based="Quote")
+        + para("Entry", "Entry", '<w:ind w:left="360" w:hanging="360"/>')
         + para("ListParagraph", "List Paragraph", '<w:ind w:firstLine="0"/><w:jc w:val="left"/>')
         + para("Dedication", "Dedication", f'<w:spacing w:before="120"/>{plain}<w:jc w:val="center"/>')
         + para("Figure", "Figure", f'<w:spacing w:before="120" w:after="120"/>{plain}<w:jc w:val="center"/>')

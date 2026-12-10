@@ -324,6 +324,14 @@ def test_the_front_matter_region_goes_to_the_verso_and_names_the_title(tmp_path)
     assert _kinds(m) == [("page", "1"), ("para", None)]
 
 
+def test_the_paragraphs_of_a_bibliography_or_an_index_are_entries(tmp_path):
+    master = _master(tmp_path, "[p. 1]\n\nText.\n\n[region: bibliography]\n\n# Literatur\n\n"
+                               "Abel, A., Ein Buch, 1900.\n\n[region: index]\n\nAbel 1\n\n"
+                               "[region: main]\n\nWieder Text.\n")
+    paras = [b for b in document_model(master)["blocks"] if b["t"] == "para"]
+    assert [bool(b.get("entry")) for b in paras] == [False, True, True, False]
+
+
 def test_front_matter_counts_up_to_a_roman_first_page():
     from scriptor.typeset import _front_start
     assert _front_start(3, "vii") == 4

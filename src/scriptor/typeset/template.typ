@@ -231,7 +231,11 @@
       if b.depth == 1 [#metadata(b.at("short", default: "")) <chap>]
       heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true), runs(b.runs))
     } else if b.t == "para" {
-      if b.at("cont", default: false) {
+      if b.at("entry", default: false) {
+        // An entry of a bibliography, an index, a list of abbreviations:
+        // its first line out at the left, the rest hanging.
+        par(first-line-indent: 0pt, hanging-indent: 1.5em, runs(b.runs))
+      } else if b.at("cont", default: false) {
         par(first-line-indent: 0pt, runs(b.runs))
       } else {
         par(runs(b.runs))

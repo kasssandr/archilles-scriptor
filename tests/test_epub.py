@@ -71,3 +71,14 @@ def test_verse_and_tables_keep_their_form(tmp_path):
     assert '<blockquote class="verse"><p>Erste Zeile,</p><p>zweite Zeile.</p>' in body
     assert '<p class="stanza">Neue Strophe.</p><p class="attribution">Ps 1,1</p>' in body
     assert "<thead><tr><th>Kopf</th><th>Spalte</th></tr></thead>" in body
+
+
+def test_a_bibliography_entry_hangs(tmp_path):
+    master = tmp_path / "b.md"
+    master.write_text(HEAD + "[p. 1]\n\n# Kapitel\n\nText.\n\n[region: bibliography]\n\n"
+                      "# Literatur\n\nAbel, A., Ein Buch, 1900.\n", encoding="utf-8")
+    write_epub(master, tmp_path / "b.epub")
+    z = zipfile.ZipFile(tmp_path / "b.epub")
+    text = "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith((".xhtml", ".css")))
+    assert '<p class="entry">Abel, A., Ein Buch, 1900.</p>' in text
+    assert "p.entry {" in text
