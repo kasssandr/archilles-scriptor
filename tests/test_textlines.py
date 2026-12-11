@@ -460,8 +460,93 @@ def test_a_number_of_body_size_or_far_above_stays_a_line_of_its_own():
     page = PageModel(index=1, width=595.0, lines=[
         _sized("18", 72.0, 40.0, 8.0, x1=82.0),            # far above: a folio
         _sized("First line of the text on the page", 72.0, 60.0, 10.0),
-        _sized("4", 60.0, 72.0, 10.0, x1=65.0),            # same size: not raised
+        # Same size, between two lines: not raised. (Two points off a line it
+        # would be that line's own scatter, see the tests below.)
+        _sized("4", 60.0, 67.0, 10.0, x1=65.0),
         _sized("Another line of the text", 72.0, 74.0, 10.0),
     ])
     assert reconstruct(page).lines[0] == "18"
     assert "4" in reconstruct(page).lines
+
+
+def test_words_scattered_on_the_baseline_stay_one_line():
+    """The OCR layer of a scan: each word on a baseline of its own.
+
+    Costa-Lima p. 468: three fragments of one printed line, 1.3pt apart, came
+    out as two lines, and the sentence read "galloping horses, is how one's
+    ideas have been moans, mess, and death? What matters fertilized."
+    """
+    page = PageModel(index=2, width=426.6, lines=[
+        _sized("What had he seen, however, except confusion, galloping horses,",
+               58.4, 89.52, 11.0, x1=378.9),
+        _sized("is how one's ideas have been", 240.1, 101.28, 11.0, x1=376.2),
+        _sized("moans, mess, and death? What matters", 58.6, 102.60, 11.0, x1=249.4),
+        _sized("fertilized.", 58.6, 113.40, 11.0, x1=116.4),
+    ])
+    rec = reconstruct(page)
+    assert rec.lines == [
+        "What had he seen, however, except confusion, galloping horses,",
+        "moans, mess, and death? What matters is how one's ideas have been",
+        "fertilized.",
+    ]
+    assert rec.rejoined == 1
+
+
+def test_a_lone_fragment_joins_a_line_of_several():
+    """Costa-Lima p. 468: "and was" stood 2.5pt above the rest of its line."""
+    page = PageModel(index=2, width=426.6, lines=[
+        _sized("and was", 332.3, 506.16, 11.0, x1=376.6),
+        _sized("ognized, Vico simultaneously", 58.6, 508.68, 11.0, x1=210.5),
+        _sized("explored several arguments,", 197.6, 508.68, 11.0, x1=342.4),
+    ])
+    assert reconstruct(page).lines == [
+        "ognized, Vico simultaneously explored several arguments, and was",
+    ]
+
+
+def test_a_marginal_note_beside_a_scattered_line_stays_apart():
+    """Close on the baseline but standing off from the text: not the line."""
+    page = PageModel(index=1, width=500.0, lines=[
+        _sized("Randnote", 10.0, 100.0, 10.0, x1=50.0),
+        _sized("the text of the line itself", 80.0, 102.0, 10.0, x1=300.0),
+    ])
+    assert reconstruct(page).lines == ["Randnote", "the text of the line itself"]
+
+
+def test_a_caption_in_a_smaller_size_beside_the_text_stays_apart():
+    """Fried, Karl der Große: legends in 8.5pt beside text in 10pt, the two
+    baselines 2.85pt apart. The page sets its sizes exactly."""
+    page = PageModel(index=55, width=500.0, lines=[
+        _sized("aus dem Kloster Wes-", 20.0, 100.0, 8.5, x1=110.0),
+        _sized("den ungerechten König geißelten. In Karls", 118.0, 102.85, 10.0, x1=400.0),
+    ])
+    assert len(reconstruct(page).lines) == 2
+
+
+def test_where_the_sizes_are_noise_they_do_not_split_a_line():
+    """Partner, Murdered Magicians: the OCR layer gives each word a size of
+    its own (7.1 to 10.3pt in one line), and a quotation in single quotes
+    stood on a baseline of its own -- read ahead of the words before it."""
+    words = [("The", 19.0, 37.5, 10.3, 300.81), ("ambiguity", 44.7, 91.5, 8.67, 300.81),
+             ("of our approach", 98.5, 179.1, 8.89, 300.95), ("to", 186.2, 194.7, 7.06, 300.95),
+             ("chivalry and", 201.7, 262.5, 7.66, 298.81), ("to", 269.6, 278.1, 7.06, 300.81),
+             ("the", 285.0, 299.0, 7.74, 300.67)]
+    # The rest of the page, each word in a size of its own, as such a layer has it.
+    rest = [_sized(f"word{k}", 19.0 + 40 * (k % 7), 313.0 + 12.2 * (k // 7),
+                   7.0 + 0.13 * k, x1=19.0 + 40 * (k % 7) + 34)
+            for k in range(28)]
+    page = PageModel(index=13, width=320.0, lines=[
+        _sized(t, x0, bl, size, x1=x1) for t, x0, x1, size, bl in words
+    ] + rest)
+    assert reconstruct(page).lines[0] == (
+        "The ambiguity of our approach to chivalry and to the"
+    )
+
+
+def test_two_layers_of_the_same_line_are_not_joined():
+    """Overlapping by the measure: a second text layer, not a fragment."""
+    page = PageModel(index=1, width=500.0, lines=[
+        _sized("the text of the line", 80.0, 100.0, 10.0, x1=300.0),
+        _sized("the text of the line", 82.0, 102.0, 10.0, x1=302.0),
+    ])
+    assert len(reconstruct(page).lines) == 2

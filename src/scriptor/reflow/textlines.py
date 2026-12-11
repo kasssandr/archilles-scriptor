@@ -55,6 +55,7 @@ class Reconstruction:
     # in italics, the prose of the same printed line in roman.
     emphases: list[int] = None
     line_numbers: int = 0   # an edition's marginal line count, dropped (see there)
+    rejoined: int = 0       # fragments put back on a line the baseline scatter split
 
     def __post_init__(self) -> None:
         if self.sizes is None:
@@ -320,6 +321,12 @@ def _has_wide_gap(cluster: list[Line], threshold: float) -> bool:
 
 def _cluster(lines: list[Line], tolerance: float) -> list[list[Line]]:
     """The printed lines of one block, in reading order."""
+    clusters = _cluster_counted(lines, tolerance)[0]
+    return clusters
+
+
+def _cluster_counted(lines: list[Line], tolerance: float) -> tuple[list[list[Line]], int]:
+    """``_cluster``, with the number of scattered fragments put back."""
     ordered = sorted(lines, key=lambda line: (line.baseline, line.box.x0))
 
     clusters: list[list[Line]] = []
@@ -329,10 +336,111 @@ def _cluster(lines: list[Line], tolerance: float) -> list[list[Line]]:
         else:
             clusters.append([line])
 
+    clusters, rejoined = _rejoin_scattered(clusters, _sizes_measured(lines))
     clusters = _join_raised_numbers(clusters)
     for cluster in clusters:
         cluster.sort(key=lambda line: line.box.x0)
-    return clusters
+    return clusters, rejoined
+
+
+# Fractions of the type size (em). The OCR layer of a scan sets each word on a
+# baseline of its own: within one printed line of Costa-Lima's JSTOR offprint
+# they scatter by up to 0.3 em, while the next line stands at least 0.8 em below
+# (measured over all 34 pages: nothing between 0.4 and 0.8). Two lines of one
+# size cannot stand closer than that without their letters colliding, so half
+# an em is the line's own scatter and not the next line.
+SCATTER_MAX_EM = 0.5
+# OCR word boxes carry their trailing space and loose edges: neighbours on one
+# line overlap by up to 1.3 em there. Two printed lines overlap by the measure.
+SCATTER_OVERLAP_EM = 1.5
+SCATTER_COVER = 0.8
+# A fragment of the same line abuts its neighbour, a word space at most; one
+# standing further off is something else beside the text (a marginal note, a
+# caption, a cell). OCR word boxes are tight in one scan and loose in the next,
+# so the space is allowed a full em.
+SCATTER_GAP_EM = 1.0
+# Sizes within 5 %: what a backend reports for one face, rounded.
+SCATTER_SAME_SIZE = 0.95
+# Where the sizes are noise, only a gross difference counts: a decorative
+# initial of 330pt over a line of 10pt.
+SCATTER_NOISY_SIZE = 0.6
+# A page sets its text in a few sizes; born-digital or not, its two commonest
+# hold most of the characters (over half on every page of the test set). Some
+# OCR layers report a size per word, read off the word's box: on Partner's
+# Murdered Magicians the two commonest hold 8 to 17 % of a page. There the size
+# says nothing about which line a word stands in.
+SIZES_MEASURED_SHARE = 1 / 3
+
+
+def _sizes_measured(lines: list[Line]) -> bool:
+    """Do the sizes on these lines name typefaces, or scatter word by word?"""
+    weights: dict[float, int] = {}
+    for line in lines:
+        for span in line.spans:
+            if span.size:
+                key = round(span.size, 1)
+                weights[key] = weights.get(key, 0) + len(span.text.strip())
+    total = sum(weights.values())
+    if not total:
+        return True
+    top = sorted(weights.values(), reverse=True)[:2]
+    return sum(top) / total >= SIZES_MEASURED_SHARE
+
+
+def _rejoin_scattered(clusters: list[list[Line]],
+                      sizes_measured: bool = True) -> tuple[list[list[Line]], int]:
+    """Fragments of one printed line that the baseline split, joined again.
+
+    Clustered on a fixed tolerance, a line whose words scatter on the baseline
+    falls apart into two or three "lines" one or two points apart, each holding
+    every other phrase. Read in that order, the sentence is cut up and pasted
+    back together within its paragraph ("galloping horses, is how one's ideas
+    have been moans, mess, and death?"), and nothing on the page says so.
+
+    The page shows which clusters are one line: they are set in the same size
+    (where the page's sizes mean anything, see ``_sizes_measured``), stand less
+    than half an em apart on the baseline, abut each other and do not overlap
+    beyond the slack of a word box. Anything else stays apart.
+    """
+    out: list[list[Line]] = []
+    rejoined = 0
+    for cluster in clusters:
+        if out and _same_line(out[-1], cluster, sizes_measured):
+            out[-1].extend(cluster)
+            rejoined += len(cluster)
+        else:
+            out.append(list(cluster))
+    return out, rejoined
+
+
+def _same_line(a: list[Line], b: list[Line], sizes_measured: bool = True) -> bool:
+    sa, sb = _cluster_size(a), _cluster_size(b)
+    # One line is set in one size. A caption in 8.5pt beside a line of 10pt
+    # text stands as close on the baseline, and is not that line.
+    same = SCATTER_SAME_SIZE if sizes_measured else SCATTER_NOISY_SIZE
+    if not sa or not sb or min(sa, sb) < same * max(sa, sb):
+        return False
+    em = max(sa, sb)
+    if b[0].baseline - min(ln.baseline for ln in a) > SCATTER_MAX_EM * em:
+        return False
+    for x in a:
+        for y in b:
+            overlap = min(x.box.x1, y.box.x1) - max(x.box.x0, y.box.x0)
+            narrower = min(x.box.x1 - x.box.x0, y.box.x1 - y.box.x0)
+            # Neighbours share the slack of their boxes; a fragment lying
+            # mostly on another is a glyph set over it (an ornament, a
+            # second layer), not the next word.
+            if overlap > SCATTER_OVERLAP_EM * em or overlap > SCATTER_COVER * narrower:
+                return False
+    # Read along the line, wherever a fragment of one cluster meets a fragment
+    # of the other, the two abut.
+    side = {id(ln): k for k, cluster in enumerate((a, b)) for ln in cluster}
+    row = sorted(a + b, key=lambda ln: ln.box.x0)
+    return all(
+        q.box.x0 - p.box.x1 <= SCATTER_GAP_EM * em
+        for p, q in zip(row, row[1:])
+        if side[id(p)] != side[id(q)]
+    )
 
 
 _LONE_NUMBER = re.compile(r"^\d{1,4}$")
@@ -423,7 +531,11 @@ def reconstruct(
     blocks = reading_order(page, gutter) if gutter is not None else [page.lines]
     if sideways:
         blocks = [[ln] for ln in sideways] + blocks
-    clusters = [cluster for block in blocks for cluster in _cluster(block, tolerance)]
+    clusters, rejoined = [], 0
+    for block in blocks:
+        found, n = _cluster_counted(block, tolerance)
+        clusters += found
+        rejoined += n
     clusters = _split_margin_folio(clusters)
 
     threshold = (page.width or 0.0) * WIDE_GAP_FRACTION
@@ -455,6 +567,7 @@ def reconstruct(
         indents=indents,
         emphases=emphases,
         line_numbers=len(counted),
+        rejoined=rejoined,
     )
 
 
