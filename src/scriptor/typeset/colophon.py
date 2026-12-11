@@ -24,10 +24,10 @@ _PAGES = {
                   "enough, 50a and 50b follow."),
     "tablet": ("Jede Seite des Originals steht auf zwei Seiten (a links, b rechts).",
                "Every page of the original stands on two pages, a on the left and b on the right."),
-    "extended": ("Jede Seite des Originals steht auf genau einer Seite, so lang wie nötig, "
-                 "zum Lesen daneben.",
-                 "Every page of the original stands on exactly one page, as long as it needs to "
-                 "be, to be read beside it."),
+    "extended": ("Jede Seite des Originals steht auf genau einer Seite in seiner Größe, zum "
+                 "Lesen daneben; reicht sie nicht, ist sie nach unten verlängert.",
+                 "Every page of the original stands on exactly one page of its size, to be read "
+                 "beside it; where that is not enough, the page runs on downwards."),
     "extra": ("Jede Seite des Originals steht auf einer Seite, zum Lesen daneben; reicht eine "
               "nicht, folgt eine Zusatzseite (50a, 50b), neben der wieder dieselbe Originalseite "
               "steht.",

@@ -270,6 +270,9 @@
       if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
       [#metadata(none) <textstart>]
     } else if b.t == "page" {
+      // A page of the original's height that ends early ends with the room
+      // it leaves: its notes and its number stay at its foot.
+      if b.at("pad", default: 0) > 0 { v(b.pad * 1pt) }
       if not b.at("first", default: false) { next-page() }
       context [#metadata((label: b.label, page: here().page())) <pmark>]
     } else if b.t == "break" {
@@ -343,4 +346,5 @@
       if b.at("notes", default: false) { align(center, t) } else { figure(alt: summary, t) }
     }
   }
+  if prof.at("last_pad", default: 0) > 0 { v(prof.last_pad * 1pt) }
 }

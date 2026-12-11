@@ -157,6 +157,31 @@ def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], li
     return labels, overflow
 
 
+def _heights(pdf: bytes) -> list[float]:
+    """The height in points of every page of a setting."""
+    import pypdf
+
+    return [float(p.mediabox.height) for p in pypdf.PdfReader(io.BytesIO(pdf)).pages]
+
+
+def _padded(model: dict, prof: dict, marks: list[dict], heights: list[float],
+            least: float) -> tuple[dict, dict]:
+    """The model and profile again, every page of the original that ended
+    above ``least`` points given the room down to it: the room goes on the
+    page block that follows (the last page's on the profile), so that the
+    setting is the same, only no page is shorter than ``least``."""
+    room = [max(0.0, least - heights[m["page"] - 1]) for m in marks]
+    blocks, k = [], -1
+    for b in model["blocks"]:
+        if b["t"] == "page":
+            k += 1
+            if 0 < k < len(room) and room[k - 1] > 0:
+                b = dict(b, pad=round(room[k - 1], 2))
+        blocks.append(b)
+    last = room[-1] if marks[-1]["page"] == len(heights) else 0.0
+    return dict(model, blocks=blocks), dict(prof, last_pad=round(last, 2))
+
+
 def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], int]:
     """One setting of the volume at ``size``: the PDF, the page markers with
     the physical page each landed on, and the number of pages."""
@@ -374,10 +399,20 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     prof["running_heads"] = running_heads and prof.get("running_heads", False)
     extra = prof.pop("extra", None)
-    if overrun == "extra":
+    # The parallel text's page has the size of the original's, in both forms:
+    # in a viewer showing two pages at a time the two then share one scale.
+    # Where a page needs more room, the extra form adds a page, the extended
+    # form runs the page on downwards; a page that needs less keeps the
+    # original's height, its notes at its foot.
+    least = None
+    if extra is not None:
         width, height = _page_size(Path(original) if original else None, pairs,
                                    prof["width"], extra["ratio"])
-        prof.update(auto_height=False, width=width, height=height, min_size=extra["min_size"])
+        prof.update(width=width, min_size=extra["min_size"])
+        if overrun == "extra":
+            prof.update(auto_height=False, height=height)
+        else:
+            least = height * 72 / 25.4
     if lang:
         model["meta"]["lang"] = lang
     model["citation"] = colophon.citation(model["meta"].get("original"), model["meta"].get("lang"))
@@ -400,6 +435,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             tried.append((s, 0.0))
             break
         labels, overflow = _labels(pmarks, total, prof["per_page"])
+        if least is not None:
+            heights = _heights(pdf)
+            overflow = [m["label"] for m in pmarks if heights[m["page"] - 1] > least + 0.5]
         share = len(overflow) / len(pmarks) if pmarks else 0.0
         tried.append((s, share))
         setting = (s, pdf, pmarks, total, labels, overflow)
@@ -415,6 +453,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             if not prof.get("parity"):
                 break
     s, pdf, pmarks, total, labels, overflow = chosen or setting
+    if least is not None and pmarks:
+        pdf, pmarks, total = _compile(*_padded(model, prof, pmarks, _heights(pdf), least), s)
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)
