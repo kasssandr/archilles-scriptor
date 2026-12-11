@@ -324,6 +324,76 @@ def test_the_front_matter_region_goes_to_the_verso_and_names_the_title(tmp_path)
     assert _kinds(m) == [("page", "1"), ("para", None)]
 
 
+BOOK_FRONT = (
+    "[region: front-matter]\n\n[p. i]\n\n### Das Buch\n\n" + "Klappentext. " * 40 + "\n\n"
+    "[p. ii]\n\n[p. iii]\n\n# DAS BUCH\n### Untertitel\n## AUTOR\n\nVerlag, Ort\n\n"
+    "[p. iv]\n\nCopyright 2007\nAlle Rechte vorbehalten.\n\n[p. v]\n\nFür N. N.\n\n[p. vi]\n\n"
+    "[region: main]\n\n[p. 1]\n\nText.\n"
+)
+
+
+def test_a_book_s_front_matter_is_set_page_by_page_on_its_sides(tmp_path):
+    """Partner, Murdered Magicians: flaps, title page, imprint and dedication
+    went onto one verso as small text, the hand-set markers printed."""
+    m = document_model(_master(tmp_path, BOOK_FRONT, labels=["1"]))
+    pages = m["front_pages"]
+    # The blank pages ii and vi go; each page keeps its side.
+    assert [(p["label"], p["side"], p["kind"]) for p in pages] == [
+        ("i", "recto", "page"), ("iii", "recto", "title"),
+        ("iv", "verso", "imprint"), ("v", "recto", "short")]
+    # A title page set line under line: its headings are headings.
+    assert [(b["t"], b.get("depth")) for b in pages[1]["blocks"]] == [
+        ("heading", 1), ("heading", 3), ("heading", 2), ("para", None)]
+    assert m["imprint"] == []
+    # Nothing of it in the text, nor among its headings.
+    assert _kinds(m) == [("page", "1"), ("para", None)]
+
+
+def test_a_heading_over_a_blurb_does_not_make_a_title_page(tmp_path):
+    m = document_model(_master(tmp_path, BOOK_FRONT, labels=["1"]))
+    assert m["front_pages"][0]["kind"] == "page"
+
+
+def test_the_pdf_sets_the_front_pages_recto_and_verso(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    out = tmp_path / "book.pdf"
+    typeset(_master(tmp_path, BOOK_FRONT, labels=["1"]), out, "page_for_page", size=10.5, flow=True)
+    pages = [p.extract_text() for p in pypdf.PdfReader(str(out)).pages]
+    # flaps (recto), blank, title (recto), imprint with this setting's note
+    # (verso), dedication (recto), blank, text (recto)
+    assert "Klappentext" in pages[0] and not pages[1].strip()
+    assert "DAS BUCH" in pages[2] and "#" not in pages[2]
+    assert "Copyright 2007" in pages[3] and "Scriptor" in pages[3]
+    assert "Für N. N." in pages[4] and not pages[5].strip()
+    assert "Text." in pages[6]
+    assert not any("[p." in p for p in pages)
+
+
+def test_epub_and_word_keep_the_front_pages(tmp_path):
+    from scriptor.typeset.docx import write_docx
+    from scriptor.typeset.epub import write_epub
+    import zipfile
+
+    master = _master(tmp_path, BOOK_FRONT, labels=["1"])
+    write_epub(master, tmp_path / "book.epub")
+    write_docx(master, tmp_path / "book.docx")
+    epub = zipfile.ZipFile(tmp_path / "book.epub")
+    html = "".join(epub.read(n).decode() for n in sorted(epub.namelist()) if n.endswith(".xhtml"))
+    assert html.index("Klappentext") < html.index("DAS BUCH") < html.index("Copyright 2007")
+    doc = zipfile.ZipFile(tmp_path / "book.docx").read("word/document.xml").decode()
+    assert doc.index("Klappentext") < doc.index("DAS BUCH") < doc.index("Copyright 2007")
+
+
+def test_a_front_matter_region_without_pages_stays_the_imprint(tmp_path):
+    master = _master(tmp_path, "[region: front-matter]\n\nDas Buch\nVerlag\n\n"
+                               "[region: main]\n\n[p. 1]\n\nText.\n", labels=["1"])
+    m = document_model(master)
+    assert m["front_pages"] == [] and len(m["imprint"]) == 1
+
+
 def test_the_paragraphs_of_a_bibliography_or_an_index_are_entries(tmp_path):
     master = _master(tmp_path, "[p. 1]\n\nText.\n\n[region: bibliography]\n\n# Literatur\n\n"
                                "Abel, A., Ein Buch, 1900.\n\n[region: index]\n\nAbel 1\n\n"

@@ -506,18 +506,44 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
     if titleimage and titleimage.get("path"):
         w.image(titleimage)
         w.page_break()
-    w.para(f"<w:r>{_t(meta['title'])}</w:r>", "Title")
-    if meta["author"]:
-        w.para(f"<w:r>{_t(meta['author'])}</w:r>", "Author")
-    if meta.get("published_in"):
-        w.para(f"<w:r>{_t(meta['published_in'])}</w:r>", "Subtitle")
-    w.page_break()
-    for p in model.get("imprint", []):
-        w.para(w.runs(p), "Imprint")
-    if cited := colophon.citation(meta.get("original"), lang):
-        w.para(f"<w:r>{_t(cited)}</w:r>", "Colophon")
-    w.para(f"<w:r>{_t(colophon.docx(model, lang))}</w:r>", "Colophon")
-    w.page_break()
+    cited = colophon.citation(meta.get("original"), lang)
+
+    def provenance() -> None:
+        if cited:
+            w.para(f"<w:r>{_t(cited)}</w:r>", "Colophon")
+        w.para(f"<w:r>{_t(colophon.docx(model, lang))}</w:r>", "Colophon")
+
+    # The source's own front matter, page by page (model._source_front); its
+    # title page, where it has one, stands for the one set from the metadata.
+    front_pages = model.get("front_pages") or []
+    if not any(fp["kind"] == "title" for fp in front_pages):
+        w.para(f"<w:r>{_t(meta['title'])}</w:r>", "Title")
+        if meta["author"]:
+            w.para(f"<w:r>{_t(meta['author'])}</w:r>", "Author")
+        if meta.get("published_in"):
+            w.para(f"<w:r>{_t(meta['published_in'])}</w:r>", "Subtitle")
+        w.page_break()
+        for p in model.get("imprint", []):
+            w.para(w.runs(p), "Imprint")
+        provenance()
+        w.page_break()
+    for k, fp in enumerate(front_pages):
+        kind = fp["kind"]
+        style = {"title": None, "imprint": "Imprint", "short": "Dedication"}.get(kind)
+        for b in fp["blocks"]:
+            if b["t"] == "heading":
+                w.para(w.runs(b["runs"]), "Title" if b["depth"] == 1 else "Subtitle")
+            elif b["t"] == "image":
+                w.image(b)
+            elif b.get("runs") is not None:
+                w.para(w.runs(b["runs"]), style or ("Subtitle" if kind == "title" else None))
+        if kind == "imprint":
+            provenance()
+        w.page_break()
+        following = front_pages[k + 1] if k + 1 < len(front_pages) else None
+        if kind == "title" and (not following or following["kind"] != "imprint"):
+            provenance()
+            w.page_break()
     rest = [b for b in blocks if b["t"] != "titleimage"]
     i_body = next((k for k, b in enumerate(rest) if b["t"] == "body"), 0)
     w.blocks(rest[:i_body])

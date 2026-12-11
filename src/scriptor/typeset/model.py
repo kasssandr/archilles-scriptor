@@ -326,8 +326,27 @@ def _block(inline: _Inline, text: str, region: str) -> list[dict]:
     lines = text.split("\n")
     first = lines[0].strip()
     if m := MARKER_ONLY_RE.match(first):
-        if len(lines) == 1 and (inline.known is None or m.group("label") in inline.known):
+        # The pagination knows the pages the reading found; the front matter
+        # is where a reader adds the ones it did not (a blank page, the
+        # flaps), and a marker standing alone on its line there is one.
+        if len(lines) == 1 and (inline.known is None or m.group("label") in inline.known
+                                or region == "front-matter"):
             return [{"t": "page", "label": m.group("label")}]
+    if region == "front-matter" and len(lines) > 1 and any(HEADING_RE.match(ln) for ln in lines):
+        # A title page set line under line: each heading a block of its own,
+        # the lines between them a paragraph.
+        out: list[dict] = []
+        run: list[str] = []
+        for ln in lines + ["# "]:
+            if HEADING_RE.match(ln):
+                if run:
+                    out += _block(inline, "\n".join(run), region)
+                    run = []
+                if ln.strip("# \t"):
+                    out += _block(inline, ln, region)
+            else:
+                run.append(ln)
+        return out
     if len(lines) == 1 and (m := IMAGE_RE.match(first)):
         name = m.group("wiki") or m.group("path").strip("<>")
         return [{"t": "image", "name": unquote(name.strip()), "alt": (m.group("alt") or "").strip()}]
@@ -512,6 +531,70 @@ def _front_matter(blocks: list[dict], title: str) -> tuple[list[dict], list[list
         number = _label_number(rest[0]["label"]) if rest else None
         titled[0]["own_verso"] = bool(out) or number is None or number % 2 == 1
     return titled + out + [{"t": "body", "front": bool(out)}] + rest, imprint
+
+
+# A page of the front matter this short, without a heading, is set in the
+# middle of its page, as a dedication or a motto is.
+SHORT_PAGE_CHARS = 300
+
+
+def _source_front(blocks: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The source's own front matter, page by page, where the master gives it
+    with its pages: a ``front-matter`` region holding page markers.
+
+    Each page that carries anything becomes a page of the setting; a blank
+    page of the source goes. The page keeps its side, so the setting keeps the
+    book's order of recto and verso: a page the source numbers odd (i, iii, 5)
+    stands on the right. Where the source's title page is among them -- the
+    first page with a heading -- it replaces the title page the setting would
+    make from the metadata, and its verso is where the imprint stands, this
+    setting's note of provenance at its foot.
+
+    A ``front-matter`` region without page markers -- the cover sheet of a
+    journal article -- is left alone: it is the imprint (``_front_matter``).
+    Returns the blocks without the region and the pages.
+    """
+    if not any(b["t"] == "page" and b.get("fm") for b in blocks):
+        return blocks, []
+    rest: list[dict] = []
+    pages: list[dict] = []
+    current: dict | None = None
+    for b in blocks:
+        if b["t"] == "page" and b.get("fm"):
+            current = {"label": b["label"], "blocks": []}
+            pages.append(current)
+        elif b.get("region") == "front-matter":
+            if current is None:
+                current = {"label": None, "blocks": []}
+                pages.append(current)
+            current["blocks"].append(b)
+        else:
+            rest.append(b)
+    out: list[dict] = []
+    title_at: int | None = None
+    for p in pages:
+        content = [b for b in p["blocks"] if b["t"] != "para" or _plain(b["runs"])]
+        if not content:
+            continue
+        number = _label_number(p["label"]) if p["label"] else None
+        page = {"label": p["label"], "side": None if number is None else ("recto" if number % 2 else "verso"),
+                "blocks": content}
+        prose = sum(len(_plain(b["runs"])) for b in content if b["t"] == "para")
+        if title_at is None and any(b["t"] == "heading" for b in content) and prose <= SHORT_PAGE_CHARS:
+            # A title page names the book and little else; a flap with a
+            # heading over its blurb is not one.
+            page["kind"] = "title"
+            title_at = len(out)
+        elif (title_at is not None and len(out) == title_at + 1 and page["side"] != "recto"
+              and number is not None and out[title_at]["side"] == "recto"
+              and number == _label_number(out[title_at]["label"]) + 1):
+            page["kind"] = "imprint"
+        elif all(b["t"] == "para" for b in content) and prose <= SHORT_PAGE_CHARS:
+            page["kind"] = "short"
+        else:
+            page["kind"] = "page"
+        out.append(page)
+    return rest, out
 
 
 def _label_number(label: str) -> int | None:
@@ -832,12 +915,16 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         block = m.group(0)
         region = _region_at(doc.region_marks, m.start())
         opening = OPENING_MARKER_RE.match(block)
-        if opening and (known is None or opening.group("label") in known):
-            blocks.append({"t": "page", "label": opening.group("label"), "opening": True})
+        if opening and (known is None or opening.group("label") in known
+                        or region == "front-matter"):
+            blocks.append({"t": "page", "label": opening.group("label"), "opening": True,
+                           **({"fm": True} if region == "front-matter" else {})})
             block = block[opening.end():]
         for b in _block(inline, block, region):
             if region != "main" and b["t"] != "page":
                 b["region"] = region
+            if region == "front-matter" and b["t"] == "page":
+                b["fm"] = True
             if b["t"] == "para" and region in ENTRY_REGIONS:
                 b["entry"] = True
             blocks.append(b)
@@ -848,6 +935,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     printed = _letter_enrichments(blocks, lang)
     blocks = _pull_pages_before_headings(blocks)
     missing_images = _place_images(blocks, master)
+    blocks, front_pages = _source_front(blocks)
     _level_headings(blocks)
     for b in blocks:
         if b["t"] == "heading" and b["depth"] == 1:
@@ -929,6 +1017,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
                 else running_head(title)),
         },
         "imprint": imprint,
+        "front_pages": front_pages,
         "blocks": blocks,
         "notes": notes,
         "missing_images": missing_images,
