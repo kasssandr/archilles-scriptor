@@ -61,6 +61,8 @@ section.notes { margin-top: 2em; border-top: 1px solid #aaa; padding-top: 0.6em;
 .titlepage p { text-indent: 0; text-align: center; }
 .titlepage .author { font-size: 1.2em; }
 .titlepage .title { font-size: 1.6em; font-weight: bold; margin: 0.8em 0; }
+.titlepage .subtitle { font-size: 1.15em; margin: 0.5em 0; }
+.frontpage p { text-indent: 0; margin-bottom: 0.6em; }
 .imprint p, .provenance { text-indent: 0; text-align: left; font-size: 0.85em; margin-bottom: 0.5em; }
 .dedication { margin-top: 25%; }
 .dedication p { text-indent: 0; text-align: center; }
@@ -329,20 +331,57 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
     if titleimage and titleimage.get("path"):
         w.image(titleimage)
         w.open("front")
-    parts = []
-    if meta["author"]:
-        parts.append(f'<p class="author">{_e(meta["author"])}</p>')
-    parts.append(f'<p class="title">{_e(meta["title"])}</p>')
-    if meta.get("published_in"):
-        parts.append(f"<p><i>{_e(meta['published_in'])}</i></p>")
-    w.emit(f'<section class="titlepage" epub:type="titlepage">{"".join(parts)}</section>')
-    title_file = w.cur["file"]
-    imprint = "".join(f"<p>{w.runs(p)}</p>" for p in model.get("imprint", []))
-    w.open("front")
     cited = colophon.citation(model["meta"].get("original"), lang)
     cited = f'<p class="provenance">{_e(cited)}</p>' if cited else ""
-    w.emit(f'<section class="imprint">{imprint}{cited}<p class="provenance">{_e(colophon.epub(model, lang))}</p></section>')
-    w.open("front")
+    provenance = f'{cited}<p class="provenance">{_e(colophon.epub(model, lang))}</p>'
+    # The source's own front matter, page by page (model._source_front); its
+    # title page, where it has one, stands for the one set from the metadata.
+    front_pages = model.get("front_pages") or []
+    source_title = any(fp["kind"] == "title" for fp in front_pages)
+    title_file = None
+    if not source_title:
+        parts = []
+        if meta["author"]:
+            parts.append(f'<p class="author">{_e(meta["author"])}</p>')
+        parts.append(f'<p class="title">{_e(meta["title"])}</p>')
+        if meta.get("published_in"):
+            parts.append(f"<p><i>{_e(meta['published_in'])}</i></p>")
+        w.emit(f'<section class="titlepage" epub:type="titlepage">{"".join(parts)}</section>')
+        title_file = w.cur["file"]
+        imprint = "".join(f"<p>{w.runs(p)}</p>" for p in model.get("imprint", []))
+        w.open("front")
+        w.emit(f'<section class="imprint">{imprint}{provenance}</section>')
+        w.open("front")
+    for k, fp in enumerate(front_pages):
+        if w.cur["html"]:
+            w.open("front")
+        html = []
+        for b in fp["blocks"]:
+            if b["t"] == "heading":
+                cls = "title" if b["depth"] == 1 else "subtitle"
+                html.append(f'<p class="{cls}">{w.runs(b["runs"])}</p>')
+            elif b["t"] == "image":
+                w.emit("".join(html))
+                html = []
+                w.image(b)
+            elif b.get("runs") is not None:
+                html.append(f"<p>{w.runs(b['runs'])}</p>")
+        kind = fp["kind"]
+        if kind == "title":
+            w.emit(f'<section class="titlepage" epub:type="titlepage">{"".join(html)}</section>')
+            title_file = w.cur["file"]
+            following = front_pages[k + 1] if k + 1 < len(front_pages) else None
+            if not following or following["kind"] != "imprint":
+                w.open("front")
+                w.emit(f'<section class="imprint">{provenance}</section>')
+        elif kind == "imprint":
+            w.emit(f'<section class="imprint">{"".join(html)}{provenance}</section>')
+        elif kind == "short":
+            w.emit(f'<section class="dedication">{"".join(html)}</section>')
+        else:
+            w.emit(f'<section class="frontpage">{"".join(html)}</section>')
+    if front_pages:
+        w.open("front")
     toc_file = w.cur["file"]
     toc_at = len(w.chapters) - 1
     w.open()

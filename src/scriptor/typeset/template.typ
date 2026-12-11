@@ -18,6 +18,10 @@
 #let flow = doc.meta.flow
 // The source's title page as an image stands for the title page set here.
 #let title-image = doc.blocks.any(b => b.t == "titleimage")
+// The source's own front matter, page by page (model._source_front); where it
+// holds the source's title page, that stands for the title page set here.
+#let front-pages = doc.at("front_pages", default: ())
+#let source-title = front-pages.any(p => p.kind == "title")
 #let letters = "abcdefghijklmnopqrstuvwxyz"
 
 // The label of the physical page `p`: the label of the last page marker at
@@ -182,7 +186,7 @@
 
 // Title page and its verso: what the volume is, and where this setting
 // comes from.
-#if prof.title_page and not title-image {
+#if prof.title_page and not title-image and not source-title {
   set par(first-line-indent: 0pt, justify: false)
   align(center + horizon, text(hyphenate: false, {
     if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(1.2em) }
@@ -191,6 +195,58 @@
   }))
   pagebreak()
   place(bottom, provenance-note)
+  pagebreak(to: "odd")
+}
+
+// A page of the source's front matter: its headings centred in their sizes,
+// not in the contents and with no running head of their own.
+#let front-content(blocks, justify: false) = {
+  // Without an indent the paragraphs are told apart by a little air.
+  set par(first-line-indent: 0pt, justify: justify, spacing: prof.leading * 1em + 0.6em)
+  for b in blocks {
+    if b.t == "heading" {
+      let size = (1.8em, 1.35em, 1.15em, 1.05em, 1em, 1em).at(calc.min(b.depth, 6) - 1)
+      block(above: 1em, below: 1em, text(size: size, hyphenate: false, runs(b.runs)))
+    } else if b.t == "image" {
+      if b.at("file", default: none) != none { picture(b) }
+    } else if b.at("runs", default: none) != none {
+      par(runs(b.runs))
+    }
+  }
+}
+
+// The front matter of the source, each page on its side: an odd page of the
+// source (i, iii, v) on the right, an even one on the left; its blank pages
+// are gone, a blank page is set only where a side asks for it.
+#if front-pages.len() > 0 {
+  for (i, p) in front-pages.enumerate() {
+    if p.side == "recto" { pagebreak(weak: i == 0, to: "odd") }
+    else if p.side == "verso" { pagebreak(to: "even") }
+    else if i > 0 { pagebreak() }
+    if p.kind == "title" {
+      align(center + horizon, front-content(p.blocks))
+      let next = front-pages.at(i + 1, default: none)
+      if prof.title_page and (next == none or next.kind != "imprint") {
+        // No imprint page of the source follows: the title's verso holds
+        // this setting's note alone.
+        pagebreak()
+        place(bottom, provenance-note)
+      }
+    } else if p.kind == "imprint" {
+      // The title's verso: the source's imprint, with this setting's note
+      // below it, at the foot of the page.
+      place(bottom, {
+        set text(size: 0.85em)
+        front-content(p.blocks)
+        if prof.title_page { v(1.5em); provenance-note }
+      })
+    } else if p.kind == "short" {
+      v(22%)
+      align(center, front-content(p.blocks))
+    } else {
+      front-content(p.blocks, justify: true)
+    }
+  }
   pagebreak(to: "odd")
 }
 
