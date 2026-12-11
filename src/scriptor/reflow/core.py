@@ -2135,6 +2135,13 @@ def _read_lines(src_dir: str, out_path: str, fmt: str | None):
         f"{measured} of {len(reconstructions)} pages reassembled from geometry",
         file=sys.stderr,
     )
+    rejoined = [r.rejoined for r in reconstructions if r.rejoined]
+    if rejoined:
+        print(
+            f"Fragments scattered off their line's baseline, put back: "
+            f"{sum(rejoined)} on {plural(len(rejoined), 'page')}",
+            file=sys.stderr,
+        )
     counted = [r.line_numbers for r in reconstructions if r.line_numbers]
     if counted:
         print(
