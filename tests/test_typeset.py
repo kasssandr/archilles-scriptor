@@ -890,3 +890,41 @@ def test_a_lone_word_at_the_foot_of_a_page_does_not_stay_alone(tmp_path):
              if "".join(s["text"] for s in l["spans"]).strip() and l["spans"][0]["size"] > 9]
     last = max(lines, key=lambda l: l["bbox"][1])
     assert "".join(s["text"] for s in last["spans"]).strip() != "das"
+
+
+def test_no_lone_word_at_a_parallel_page_s_foot_where_another_page_runs_on(tmp_path):
+    """The parallel text whose page runs on downwards where it needs, one of
+    its pages longer than the original's: the setting that takes the lone
+    word up is held to that measure of overrun, and is kept."""
+    pytest.importorskip("typst")
+    pymupdf = pytest.importorskip("pymupdf")
+    from scriptor.typeset import typeset
+
+    # So many words that "das" stands alone on the last line of page 1.
+    master = _master(tmp_path, f"[p. 1]\n\n{'Wort ' * 396}das [p. 2] geht weiter.\n\n"
+                               f"[p. 3]\n\n{'Text ' * 2500}\n", labels=["1", "2", "3"])
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "parallel", title_page=False, size=10, overrun="extended")
+    doc = pymupdf.open(str(out))
+    assert doc[2].rect.height > doc[0].rect.height + 100          # page 3 ran on
+    lines = [l for b in doc[0].get_text("dict")["blocks"] for l in b.get("lines", [])
+             if "".join(s["text"] for s in l["spans"]).strip() and l["spans"][0]["size"] > 9]
+    last = max(lines, key=lambda l: l["bbox"][1])
+    assert "".join(s["text"] for s in last["spans"]).strip() != "das"
+
+
+def test_the_title_page_of_a_parallel_text_running_on_keeps_the_original_s_height(tmp_path):
+    """Where the pages run on downwards as long as they need, the title page
+    and its verso, matching no page of the original, are not cut to what
+    they hold: they keep the original's height."""
+    pytest.importorskip("typst")
+    pymupdf = pytest.importorskip("pymupdf")
+    from scriptor.typeset import typeset
+
+    master = _master(tmp_path, "[p. 1]\n\nEin kurzer Text.\n\n[p. 2]\n\nNoch einer.\n",
+                     labels=["1", "2"])
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "parallel", size=10, overrun="extended")
+    doc = pymupdf.open(str(out))
+    heights = {round(page.rect.height) for page in doc}
+    assert len(heights) == 1
