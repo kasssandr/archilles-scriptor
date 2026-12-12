@@ -39,11 +39,12 @@ class Frame:
     top: float                   # the top of its first line, a fraction of the height
     starts: list[float] = field(default_factory=list)   # where paragraphs begin (tops)
     kinds: list[str] = field(default_factory=list)      # "para" or "display", for each start
+    notes: float | None = None   # the top of the notes at its foot, where it has notes
 
     def public(self) -> dict:
         return {"left": round(self.left, 4), "right": round(self.right, 4),
                 "top": round(self.top, 4), "starts": [round(s, 4) for s in self.starts],
-                "kinds": list(self.kinds)}
+                "kinds": list(self.kinds), "notes": self.notes}
 
 
 def _lines(gray: list[list[int]], w: int, h: int) -> list[dict]:
@@ -137,6 +138,7 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
         lines, gaps = lines[1:], gaps[1:]
     # The notes: below the last wide gap in the lower half, lines smaller than the body's.
     body = lines
+    notes = None
     for i in range(len(gaps) - 1, -1, -1):
         below = lines[i + 1:]
         if lines[i + 1]["top"] < 0.45 * h:
@@ -145,6 +147,7 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
         if (gaps[i] > gap + 0.6 * height and small < 0.9 * height) or \
                 (gaps[i] > gap + 0.25 * height and small < 0.85 * height):
             body = lines[:i + 1]
+            notes = lines[i + 1]["top"] / h
             break
     if len(body) < 2:
         return None
@@ -202,4 +205,4 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
         if begins:
             starts.append(ln["top"]); kinds.append(kind)
     return Frame(left=left / w, right=right / w, top=body[0]["top"] / h,
-                 starts=[s / h for s in starts], kinds=kinds)
+                 starts=[s / h for s in starts], kinds=kinds, notes=notes)

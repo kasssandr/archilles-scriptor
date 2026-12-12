@@ -222,6 +222,9 @@ def _padded(model: dict, prof: dict, marks: list[dict], heights: list[float],
 # How far a page of a parallel text may widen where its translation does not
 # fit the original's type area: in so many steps out to the profile's margins.
 WIDEN_STEPS = 3
+# Then, so many steps more, it lets go of the original's heights: its text
+# begins higher, by a third of the way up each time, before it runs on.
+LOOSE_STEPS = 3
 # Starting blocks: those a reader sees begin, and so can begin level with
 # the original's.
 _STARTS = ("para", "quote", "heading", "item", "attribution", "table")
@@ -310,7 +313,7 @@ def _frames(model: dict, pairs: list[list], original: Path) -> dict[str, dict]:
 
 
 def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, height: float,
-             widen: dict[str, int]) -> dict:
+             widen: dict[str, int], lift: dict[str, float] | None = None) -> dict:
     """The model with every page of the original given its type area, in
     millimetres from the edges of a page ``width`` by ``height``, and every
     paragraph found on it the height it begins at.
@@ -318,10 +321,17 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
     The type area keeps the original's measure but stands at the inner edge,
     by the original: the eye's way across is short, and the outer margin
     takes notes. A page in ``widen`` stands so many steps (``WIDEN_STEPS``)
-    nearer the outer margin; one step more and it lets go of the original's
-    heights and uses the page from its top."""
+    nearer the outer margin; steps beyond those take its text up towards the
+    page's top (``LOOSE_STEPS``), its paragraphs with it. ``lift`` raises a
+    page's foot by so many millimetres, so that its notes begin level with
+    the original's."""
+    lift = lift or {}
     blocks = []
-    loose = {label for label, k in widen.items() if k > WIDEN_STEPS}
+    shift: dict[str, float] = {}
+    for label, p in pages.items():
+        k = widen.get(label, 0) - WIDEN_STEPS
+        if k > 0:
+            shift[label] = (max(prof["top"], p["frame"].top * height) - prof["top"]) * k / LOOSE_STEPS
     for i, b in enumerate(model["blocks"]):
         if b["t"] == "page" and b["label"] in pages:
             f = pages[b["label"]]["frame"]
@@ -329,17 +339,48 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
             left = max(prof["inside"], min(f.left, 1 - f.right) * width)
             right = max(prof["outside"], width - left - measure)
             k = min(widen.get(b["label"], 0), WIDEN_STEPS) / WIDEN_STEPS
-            top = prof["top"] if b["label"] in loose else max(prof["top"], f.top * height)
+            top = max(prof["top"], f.top * height) - shift.get(b["label"], 0.0)
             b = dict(b, frame={"l": round(left, 2),
                                "r": round(right - (right - prof["outside"]) * k, 2),
-                               "t": round(top, 2)})
+                               "t": round(top, 2),
+                               "b": round(prof["bottom"] + lift.get(b["label"], 0.0), 2)})
         else:
             for label, p in pages.items():
-                if i in p["starts"] and label not in loose:
-                    b = dict(b, y=round(p["starts"][i] * height, 2))
+                if i in p["starts"]:
+                    b = dict(b, y=round(p["starts"][i] * height - shift.get(label, 0.0), 2))
                     break
         blocks.append(b)
     return dict(model, blocks=blocks)
+
+
+def _feet(pdf: bytes, note: float) -> dict[int, tuple[float, float]]:
+    """For each page (from 1) with notes: where its notes begin and where
+    its text above them ends, in points from the top. A line of notes is one
+    set no larger than ``note`` points; the folio below them is passed over."""
+    import pymupdf
+
+    out = {}
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        for n, page in enumerate(doc, 1):
+            lines = []
+            for blk in page.get_text("dict")["blocks"]:
+                for ln in blk.get("lines", []):
+                    sizes = [sp["size"] for sp in ln["spans"] if sp["text"].strip()]
+                    if sizes:
+                        lines.append((ln["bbox"][1], ln["bbox"][3], max(sizes)))
+            lines.sort()
+            body = [ln for ln in lines if ln[2] > note + 0.3]
+            if not body:
+                continue
+            # The folio: the last line, alone at the foot.
+            last = body[-1]
+            if last[0] > page.rect.height * 0.9 and len(body) > 1:
+                body = body[:-1]
+            end = body[-1][1]
+            notes = [ln for ln in lines if ln[2] <= note + 0.3 and ln[0] > end]
+            if notes:
+                out[n] = (notes[0][0], end)
+    return out
 
 
 def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], int]:
@@ -628,8 +669,10 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
         s = size if size is not None else prof["min_size"]
         widen: dict[str, int] = {}
 
+        lift: dict[str, float] = {}
+
         def attempt() -> tuple:
-            aligned = _aligned(model, prof, pages, prof["width"], height, widen)
+            aligned = _aligned(model, prof, pages, prof["width"], height, widen, lift)
             pdf, pmarks, total = _compile(aligned, prof, s)
             labels, over = _labels(pmarks, total, prof["per_page"])
             if least is not None:
@@ -638,8 +681,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             return aligned, (s, pdf, pmarks, total, labels, over)
 
         aligned, chosen = attempt()
-        for _ in range(WIDEN_STEPS + 1):
-            grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) <= WIDEN_STEPS]
+        most = WIDEN_STEPS + LOOSE_STEPS
+        for _ in range(most):
+            grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) < most]
             if not grow:
                 break
             for lb in grow:
@@ -647,11 +691,36 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             aligned, chosen = attempt()
         # What does not fit even so goes back to the original's type area, a
         # comfortable line, and runs on.
-        back = [lb for lb in chosen[5] if widen.get(lb, 0) > WIDEN_STEPS]
+        back = [lb for lb in chosen[5] if widen.get(lb, 0) >= most]
         if back:
             for lb in back:
                 widen[lb] = 0
             aligned, chosen = attempt()
+        # The notes of a page that fits begin level with the original's, as
+        # far as the room between its text and its notes allows.
+        if least is None:
+            first = {m["label"]: m["page"] for m in chosen[2]}
+            feet = _feet(chosen[1], round(prof["note"] * s / prof["size"], 2))
+            for label, p in pages.items():
+                at = first.get(label)
+                if p["frame"].notes is None or label in chosen[5] or at not in feet:
+                    continue
+                top, end = feet[at]
+                want = p["frame"].notes * height * 72 / 25.4
+                # Room the text leaves: what lies between it and its notes
+                # beyond the rule and the air a page full to its notes has.
+                room = top - end - (3.2 * s + 6)
+                up = min(top - want, room)
+                if up > 2:
+                    lift[label] = round(up * 25.4 / 72, 2)
+            if lift:
+                aligned, again = attempt()
+                worse = [lb for lb in again[5] if lb not in chosen[5]]
+                for lb in worse:
+                    lift.pop(lb, None)
+                if worse:
+                    aligned, again = attempt()
+                chosen = again
         model = aligned
         tried.append((s, len(chosen[5]) / len(chosen[2]) if chosen[2] else 0.0))
     candidates = [size] if size is not None else []

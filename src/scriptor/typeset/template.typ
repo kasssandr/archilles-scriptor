@@ -330,7 +330,7 @@
   let area-frame = none
   let in-frame = false
   let prev = none
-  let framed-page(f, body) = page(margin: (top: f.t * 1mm, bottom: prof.bottom * 1mm,
+  let framed-page(f, body) = page(margin: (top: f.t * 1mm, bottom: f.at("b", default: prof.bottom) * 1mm,
                                            left: f.l * 1mm, right: f.r * 1mm), body)
   for b in doc.blocks {
     if area != none and not (frame != none and b.t in framed) {

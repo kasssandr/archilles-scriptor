@@ -337,9 +337,10 @@ original's PDF, the parallel text keeps the original's measure, read from the
 page image, close to the inner edge, so the eye's way across is short and the
 outer margin is free for notes; each paragraph, and each block of verse,
 begins level with its counterpart. A page whose translation does not fit widens
-step by step towards the outer margin, then lets go of the original's heights;
+step by step towards the outer margin, then moves its text up a step at a time;
 where even that is not enough, it keeps the original's measure and runs on to
-an extra page, which begins where the original's text begins. With `--flow` the
+an extra page, which begins where the original's text begins. Its notes begin
+level with the original's where the text leaves room. With `--flow` the
 text runs on and the original's page numbers stand in the text or the margin.
 The EPUB flows too and knows the original's pages in its page list. The Word
 document is for further work: its notes are real footnotes, which Word counts
