@@ -309,16 +309,18 @@ def _page(title: str, lang: str, body: str) -> str:
 
 def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
                cover: str | Path | None = None, note_style: str = "auto",
-               enrichments: str = "notes", note_form: str = "auto") -> EpubReport:
+               enrichments: str = "notes", note_form: str = "auto",
+               colophon_note: str = "") -> EpubReport:
     """Write ``master`` as an EPUB 3 at ``out`` (see module doc).
 
     ``cover``, an image such as a library's cover.jpg, becomes the book's
     cover; without it the title image is the cover, if the master has one.
+    ``colophon_note`` is added to the colophon behind the citation.
     """
     master, out = Path(master), Path(out)
     cover = Path(cover) if cover and Path(cover).is_file() else None
     model = document_model(master, flow=True, note_style=note_style, lang=lang, enrichments=enrichments,
-                           note_form=note_form)
+                           note_form=note_form, colophon_note=colophon_note)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "de").split("-")[0]
     words = LABELS.get(lang, LABELS["en"])
@@ -333,7 +335,8 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
         w.open("front")
     cited = colophon.citation(model["meta"].get("original"), lang)
     cited = f'<p class="provenance">{_e(cited)}</p>' if cited else ""
-    provenance = f'{cited}<p class="provenance">{_e(colophon.epub(model, lang))}</p>'
+    added = "".join(f'<p class="provenance">{w.runs(p)}</p>' for p in model["colophon_note"])
+    provenance = f'{cited}{added}<p class="provenance">{_e(colophon.epub(model, lang))}</p>'
     # The source's own front matter, page by page (model._source_front); its
     # title page, where it has one, stands for the one set from the metadata.
     front_pages = model.get("front_pages") or []
@@ -483,8 +486,8 @@ def write_epub(master: str | Path, out: str | Path, *, lang: str | None = None,
 
 
 def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto",
-         enrichments: str = "notes", note_form: str = "auto") -> int:
+         enrichments: str = "notes", note_form: str = "auto", colophon_note: str = "") -> int:
     out = out or Path.cwd() / f"{src.stem}.epub"
     print(write_epub(src, out, lang=lang, note_style=note_style, enrichments=enrichments,
-                     note_form=note_form).text())
+                     note_form=note_form, colophon_note=colophon_note).text())
     return 0

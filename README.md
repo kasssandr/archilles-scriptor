@@ -375,6 +375,12 @@ Chicago's. The citation comes from the master's header: `title`, `author`,
 `translator` (a person) and `translated_with` (a tool or model, which says the
 translation was made with the help of AI).
 
+A note on the edition goes behind the citation with `--colophon-note FILE`, in
+`typeset`, `epub` and `docx` alike: say, that some passages also give an older
+translation, with its translator and title. A line break in the file stays one,
+a blank line begins a paragraph, and `*emphasis*` is Markdown's. The note is
+not part of the master: it belongs to the setting.
+
 ## The bundle
 
 A run's files, kept together in one folder, are a *bundle*
