@@ -13,8 +13,12 @@ counterpart. A scan has no text to ask, so the image is read instead:
 * above the text may stand a masthead or a title: lines larger, centred or
   set apart, which the text begins below;
 * the body's left and right edges are where most of its lines begin and end;
+* a line standing in from the left that also ends short of the right is
+  verse or a quotation set off ("display"); a run of such lines is one block;
 * a body line begins a paragraph where it is indented, where a gap stands
-  above it, or where the line above it ends short.
+  above it, where the line above it ends short, or where a display block
+  ends above it; a display block begins where its first line stands, or
+  where a gap parts it (a stanza).
 
 All lengths are fractions of the page's width or height, so that they hold
 for the page as the setting draws it, whatever its size.
@@ -34,10 +38,12 @@ class Frame:
     right: float                 # its right edge
     top: float                   # the top of its first line, a fraction of the height
     starts: list[float] = field(default_factory=list)   # where paragraphs begin (tops)
+    kinds: list[str] = field(default_factory=list)      # "para" or "display", for each start
 
     def public(self) -> dict:
         return {"left": round(self.left, 4), "right": round(self.right, 4),
-                "top": round(self.top, 4), "starts": [round(s, 4) for s in self.starts]}
+                "top": round(self.top, 4), "starts": [round(s, 4) for s in self.starts],
+                "kinds": list(self.kinds)}
 
 
 def _lines(gray: list[list[int]], w: int, h: int) -> list[dict]:
@@ -135,7 +141,9 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
         below = lines[i + 1:]
         if lines[i + 1]["top"] < 0.45 * h:
             break
-        if gaps[i] > gap + 0.6 * height and _median([ln["bottom"] - ln["top"] for ln in below]) < 0.9 * height:
+        small = _median([ln["bottom"] - ln["top"] for ln in below])
+        if (gaps[i] > gap + 0.6 * height and small < 0.9 * height) or \
+                (gaps[i] > gap + 0.25 * height and small < 0.85 * height):
             body = lines[:i + 1]
             break
     if len(body) < 2:
@@ -162,16 +170,36 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
         while first < len(body) - 2 and display(first):
             first += 1
     body = body[first:]
-    starts = []
+    def shown(ln: dict) -> bool:
+        # Set off: in from the left and short of the right, or in a smaller
+        # size and in from the left.
+        inset = ln["x0"] - left > 0.6 * height
+        short = right - ln["x1"] > 1.5 * height
+        small = ln["bottom"] - ln["top"] < 0.8 * height
+        return inset and (short or small)
+    shows = [shown(ln) for ln in body]
+    # A paragraph's last line may be short and a paragraph of one line too:
+    # a single line set off between lines of prose is prose.
+    for i, d in enumerate(shows):
+        if d and not (i > 0 and shows[i - 1]) and not (i + 1 < len(body) and shows[i + 1]):
+            near = body[i]["x0"] - left < 3.5 * height
+            if near:
+                shows[i] = False
+    starts, kinds = [], []
     for i, ln in enumerate(body):
+        kind = "display" if shows[i] else "para"
         if i == 0:
-            starts.append(ln["top"])
+            starts.append(ln["top"]); kinds.append(kind)
             continue
         prev = body[i - 1]
-        indented = 0.6 * height < ln["x0"] - left < 0.4 * measure
         apart = ln["top"] - prev["bottom"] > gap + 0.5 * height
-        short_before = prev["x1"] < right - 2.5 * height
-        if indented or apart or short_before:
-            starts.append(ln["top"])
+        if shows[i]:
+            begins = not shows[i - 1] or apart
+        else:
+            indented = 0.6 * height < ln["x0"] - left < 0.4 * measure
+            short_before = not shows[i - 1] and prev["x1"] < right - 4 * height
+            begins = indented or apart or short_before or shows[i - 1]
+        if begins:
+            starts.append(ln["top"]); kinds.append(kind)
     return Frame(left=left / w, right=right / w, top=body[0]["top"] / h,
-                 starts=[s / h for s in starts])
+                 starts=[s / h for s in starts], kinds=kinds)

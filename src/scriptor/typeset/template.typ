@@ -321,16 +321,25 @@
   // A parallel text's page of the original: its type area in millimetres
   // from the page's edges (typeset._aligned), where it is known.
   let frame = none
-  // What stands in the type area: a page's blocks together, so that a
-  // paragraph after a paragraph is indented as it is elsewhere.
+  // What stands in the type area: a page's blocks together, on a page of
+  // their own whose margins are the type area, so that the pages it runs
+  // on to have them too; and a paragraph after a paragraph is indented as
+  // it is elsewhere.
   let framed = ("para", "quote", "heading", "item", "attribution", "table", "endnote", "image", "dedication")
   let area = none
   let area-frame = none
+  let in-frame = false
   let prev = none
+  let framed-page(f, body) = page(margin: (top: f.t * 1mm, bottom: prof.bottom * 1mm,
+                                           left: f.l * 1mm, right: f.r * 1mm), body)
   for b in doc.blocks {
     if area != none and not (frame != none and b.t in framed) {
-      pad(left: (area-frame.l - prof.outside) * 1mm, right: (area-frame.r - prof.outside) * 1mm, area)
+      // A page of the original's height that ends early ends with the room
+      // it leaves: its notes and its number stay at its foot.
+      if b.t == "page" and b.at("pad", default: 0) > 0 { area = area + v(b.pad * 1pt) }
+      framed-page(area-frame, area)
       area = none
+      in-frame = true
     }
     // A paragraph found on the original's page begins no higher than there:
     // on the page that stands beside it, not on an extra page after it.
@@ -368,14 +377,18 @@
       if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
       [#metadata(none) <textstart>]
       opens = true
+    } else if b.t == "page" and "frame" in b {
+      // Its type area known: its page is set when its blocks are together.
+      frame = b.frame
+      area = context [#metadata((label: b.label, page: here().page())) <pmark>]
+      area-frame = frame
     } else if b.t == "page" {
-      // A page of the original's height that ends early ends with the room
-      // it leaves: its notes and its number stay at its foot.
-      if b.at("pad", default: 0) > 0 { v(b.pad * 1pt) }
-      if not b.at("first", default: false) { next-page() }
+      if b.at("pad", default: 0) > 0 and not in-frame { v(b.pad * 1pt) }
+      // After a page set with its type area, a new page has begun already.
+      if in-frame { pagebreak(weak: true) } else if not b.at("first", default: false) { next-page() }
+      in-frame = false
       context [#metadata((label: b.label, page: here().page())) <pmark>]
-      frame = b.at("frame", default: none)
-      if frame != none and frame.t > prof.top { v((frame.t - prof.top) * 1mm) }
+      frame = none
     } else if b.t == "break" {
       next-page()
     } else if b.t == "dedication" {
@@ -462,11 +475,11 @@
     }
     // In the original's type area, where the page has one.
     if frame != none and b.t in framed {
-      if area == none { area = rise + out; area-frame = frame } else { area = area + rise + out }
+      area = area + rise + out
     } else { out }
     if b.t != "page" { prev = b.t }
   }
-  if area != none { pad(left: (area-frame.l - prof.outside) * 1mm, right: (area-frame.r - prof.outside) * 1mm, area) }
+  if area != none { framed-page(area-frame, area) }
   // Ornamented, a flowing text ends with a vignette.
   if ornate and flow { v(2.2em); vignette }
   if prof.at("last_pad", default: 0) > 0 { v(prof.last_pad * 1pt) }

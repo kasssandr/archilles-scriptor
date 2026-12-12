@@ -785,6 +785,20 @@ def test_paragraphs_are_matched_to_the_beginnings_in_order():
     assert _match([0.1, 0.7], [0.1, 0.4, 0.68]) == [0.1, 0.68]
     # A paragraph far from every beginning goes without one.
     assert _match([0.1, 0.5, 0.9], [0.1, 0.9]) == [0.1, None, 0.9]
+    # Verse goes to verse: a translation's verse without its original's
+    # (a second translation of the same lines) goes without a height.
+    assert _match([0.1, 0.3, 0.35], [0.1, 0.3], kinds=(["para", "display", "display"],
+                                                        ["para", "display"])) == [0.1, 0.3, None]
+    assert _match([0.1, 0.3], [0.1, 0.32], kinds=(["para", "para"], ["para", "display"])) == [0.1, None]
+
+
+def test_an_author_line_under_the_title_goes_with_the_title(tmp_path):
+    from scriptor.typeset.model import document_model
+
+    master = _master(tmp_path, "# Der Titel\n\nAnna Muster\n\n[p. 1]\n\nText.\n", labels=["1"],
+                     extra='title: "Der Titel"\nauthor: "Anna Muster"\n')
+    texts = ["".join(r.get("s", "") for r in b.get("runs", [])) for b in document_model(master)["blocks"]]
+    assert "Anna Muster" not in texts and "Text." in texts
 
 
 def _scan(path, pages):

@@ -231,12 +231,20 @@ def _block_chars(b: dict) -> int:
     return sum(len(r.get("s", "")) for r in b.get("runs", [])) or 1
 
 
-def _match(est: list[float], cands: list[float], skip: float = 0.08) -> list[float | None]:
+def _match(est: list[float], cands: list[float], skip: float = 0.08,
+           kinds: tuple[list[str], list[str]] | None = None) -> list[float | None]:
     """Each estimated height its candidate, in order: the paragraphs of the
     translation matched to the beginnings found on the original's page, so
     that the sum of the distances is least. A paragraph may go without one
-    (at the cost ``skip``), a beginning without its paragraph."""
+    (at the cost ``skip``), a beginning without its paragraph. With
+    ``kinds`` (of the paragraphs, of the beginnings) verse goes to verse and
+    prose to prose."""
     n, m = len(est), len(cands)
+
+    def far(i: int, j: int) -> float:
+        d = abs(est[i] - cands[j])
+        return d if kinds is None or kinds[0][i] == kinds[1][j] else d + 2 * skip
+
     inf = float("inf")
     cost = [[inf] * (m + 1) for _ in range(n + 1)]
     back = [[None] * (m + 1) for _ in range(n + 1)]
@@ -247,8 +255,8 @@ def _match(est: list[float], cands: list[float], skip: float = 0.08) -> list[flo
             best, how = cost[i - 1][j] + skip, "skip"
             if j and cost[i][j - 1] < best:
                 best, how = cost[i][j - 1], "unused"
-            if j and cost[i - 1][j - 1] + abs(est[i - 1] - cands[j - 1]) < best:
-                best, how = cost[i - 1][j - 1] + abs(est[i - 1] - cands[j - 1]), "match"
+            if j and cost[i - 1][j - 1] + far(i - 1, j - 1) < best:
+                best, how = cost[i - 1][j - 1] + far(i - 1, j - 1), "match"
             cost[i][j], back[i][j] = best, how
     out: list[float | None] = [None] * n
     i, j = n, m
@@ -278,7 +286,8 @@ def _frames(model: dict, pairs: list[list], original: Path) -> dict[str, dict]:
         if b["t"] == "page":
             groups.append((label, blocks))
             label, blocks = b["label"], []
-        elif b["t"] in _STARTS and not b.get("cont"):
+        elif b["t"] in _STARTS and not b.get("cont") and not (b["t"] == "quote" and b.get("gap") == ""):
+            # A quotation's lines after its first are one block with it.
             blocks.append(i)
     groups.append((label, blocks))
     for label, idx in groups:
@@ -294,7 +303,8 @@ def _frames(model: dict, pairs: list[list], original: Path) -> dict[str, dict]:
         for c in chars:
             est.append(f.top + span * run / total)
             run += c
-        heights = _match(est, f.starts)
+        kinds = ["display" if model["blocks"][i]["t"] == "quote" else "para" for i in idx]
+        heights = _match(est, f.starts, kinds=(kinds, f.kinds or ["para"] * len(f.starts)))
         pages[label] = {"frame": f, "starts": {i: y for i, y in zip(idx, heights) if y is not None}}
     return pages
 
@@ -303,21 +313,29 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
              widen: dict[str, int]) -> dict:
     """The model with every page of the original given its type area, in
     millimetres from the edges of a page ``width`` by ``height``, and every
-    paragraph found on it the height it begins at. A page in ``widen`` stands
-    so many steps (``WIDEN_STEPS``) nearer the profile's margins."""
-    margin = prof["outside"]
+    paragraph found on it the height it begins at.
+
+    The type area keeps the original's measure but stands at the inner edge,
+    by the original: the eye's way across is short, and the outer margin
+    takes notes. A page in ``widen`` stands so many steps (``WIDEN_STEPS``)
+    nearer the outer margin; one step more and it lets go of the original's
+    heights and uses the page from its top."""
     blocks = []
+    loose = {label for label, k in widen.items() if k > WIDEN_STEPS}
     for i, b in enumerate(model["blocks"]):
         if b["t"] == "page" and b["label"] in pages:
             f = pages[b["label"]]["frame"]
-            k = widen.get(b["label"], 0) / WIDEN_STEPS
-            left, right = f.left * width, (1 - f.right) * width
-            b = dict(b, frame={"l": round(max(margin, left - (left - margin) * k), 2),
-                               "r": round(max(margin, right - (right - margin) * k), 2),
-                               "t": round(max(prof["top"], f.top * height), 2)})
+            measure = (f.right - f.left) * width
+            left = max(prof["inside"], min(f.left, 1 - f.right) * width)
+            right = max(prof["outside"], width - left - measure)
+            k = min(widen.get(b["label"], 0), WIDEN_STEPS) / WIDEN_STEPS
+            top = prof["top"] if b["label"] in loose else max(prof["top"], f.top * height)
+            b = dict(b, frame={"l": round(left, 2),
+                               "r": round(right - (right - prof["outside"]) * k, 2),
+                               "t": round(top, 2)})
         else:
-            for p in pages.values():
-                if i in p["starts"]:
+            for label, p in pages.items():
+                if i in p["starts"] and label not in loose:
                     b = dict(b, y=round(p["starts"][i] * height, 2))
                     break
         blocks.append(b)
@@ -601,8 +619,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     tried: list[tuple[float, float]] = []
     chosen = setting = None
     # A parallel text beside its original's PDF, on pages of the original's
-    # size, stands in the original's type area, its paragraphs level with the original's (``_frames``); at one
-    # size, its pages widening one by one where they do not fit.
+    # size, stands in the original's type area, its paragraphs level with
+    # the original's (``_frames``); at one size, its pages widening one by
+    # one where they do not fit, then letting go of the original's heights.
     pages = (_frames(model, pairs, Path(original))
              if original is not None and extra is not None and not flow else {})
     if pages:
@@ -619,16 +638,16 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             return aligned, (s, pdf, pmarks, total, labels, over)
 
         aligned, chosen = attempt()
-        for _ in range(WIDEN_STEPS):
-            grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) < WIDEN_STEPS]
+        for _ in range(WIDEN_STEPS + 1):
+            grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) <= WIDEN_STEPS]
             if not grow:
                 break
             for lb in grow:
                 widen[lb] = widen.get(lb, 0) + 1
             aligned, chosen = attempt()
-        # What does not fit at the widest goes back to the original's type
-        # area, a comfortable line, and runs on.
-        back = [lb for lb in chosen[5] if widen.get(lb, 0) >= WIDEN_STEPS]
+        # What does not fit even so goes back to the original's type area, a
+        # comfortable line, and runs on.
+        back = [lb for lb in chosen[5] if widen.get(lb, 0) > WIDEN_STEPS]
         if back:
             for lb in back:
                 widen[lb] = 0

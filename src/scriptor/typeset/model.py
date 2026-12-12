@@ -461,11 +461,13 @@ _CONTENTS_HEADS = {"inhalt", "inhaltsverzeichnis", "contents", "table of content
 _NOTES_HEAD = {"de": "Anmerkungen", "fr": "Notes", "it": "Note", "es": "Notas"}
 
 
-def _front_matter(blocks: list[dict], title: str) -> tuple[list[dict], list[list[dict]]]:
+def _front_matter(blocks: list[dict], title: str,
+                  author: str = "") -> tuple[list[dict], list[list[dict]]]:
     """What stands before the first page marker, made into book front matter.
 
     The title page and its verso are set from the metadata, so a heading
-    repeating the title goes, and the text of a ``front-matter`` region (the
+    repeating the title goes, and so does a line under it naming only the
+    author; the text of a ``front-matter`` region (the
     source's title page and imprint) moves to the verso. A table of contents
     is replaced by one set from the headings, with this setting's pages and
     links. Every other section of the front matter starts a page of its own.
@@ -497,6 +499,10 @@ def _front_matter(blocks: list[dict], title: str) -> tuple[list[dict], list[list
         front = front[end:]
     if front and front[0]["t"] == "heading" and _key(_plain(front[0]["runs"])) == _key(title):
         front = front[1:]
+        # The author's name under the title: the title page names them.
+        names = {_key(author)} | {_key(a) for a in author.split(",")} - {""}
+        if front and front[0]["t"] == "para" and _key(_plain(front[0]["runs"])) in names:
+            front = front[1:]
     out: list[dict] = []
     skipping = False
     for b in front:
@@ -969,7 +975,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
 
     defined = {fn.ident for fn in doc.footnotes}
     endnotes = {i: n for i, n in sidecar.items() if n["printed_on"] and i in defined}
-    blocks, imprint = _front_matter(blocks, title)
+    blocks, imprint = _front_matter(blocks, title, author)
     if flow:
         blocks = _flow(_body_at_arabic(blocks), {n["printed_on"] for n in endnotes.values()})
     elif endnotes:
