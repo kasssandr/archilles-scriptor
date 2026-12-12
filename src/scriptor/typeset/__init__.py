@@ -69,7 +69,7 @@ PROFILES: dict[str, dict] = {
     # Half a tablet held sideways, beside the original; the height follows
     # the page's text, so the size need not be fitted.
     "parallel": {
-        "per_page": 1, "width": 120, "height": None, "auto_height": True,
+        "per_page": 1, "width": 120, "height": None, "auto_height": True, "sided": False,
         "top": 10, "bottom": 12, "inside": 10, "outside": 10,
         "size": 11.5, "min_size": 11.5, "note": 9.5, "folio": 8.5,
         "leading": 0.62, "indent": 1.2,
@@ -155,6 +155,31 @@ def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], li
                 labels[p - 1] = (m["label"] if span == 1 and per_page == 1
                                  else m["label"] + "abcdefghijklmnopqrstuvwxyz"[min(k, 25)])
     return labels, overflow
+
+
+def _heights(pdf: bytes) -> list[float]:
+    """The height in points of every page of a setting."""
+    import pypdf
+
+    return [float(p.mediabox.height) for p in pypdf.PdfReader(io.BytesIO(pdf)).pages]
+
+
+def _padded(model: dict, prof: dict, marks: list[dict], heights: list[float],
+            least: float) -> tuple[dict, dict]:
+    """The model and profile again, every page of the original that ended
+    above ``least`` points given the room down to it: the room goes on the
+    page block that follows (the last page's on the profile), so that the
+    setting is the same, only no page is shorter than ``least``."""
+    room = [max(0.0, least - heights[m["page"] - 1]) for m in marks]
+    blocks, k = [], -1
+    for b in model["blocks"]:
+        if b["t"] == "page":
+            k += 1
+            if 0 < k < len(room) and room[k - 1] > 0:
+                b = dict(b, pad=round(room[k - 1], 2))
+        blocks.append(b)
+    last = room[-1] if marks[-1]["page"] == len(heights) else 0.0
+    return dict(model, blocks=blocks), dict(prof, last_pad=round(last, 2))
 
 
 def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], int]:
@@ -254,7 +279,8 @@ def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
     Which page of the original carries which label: the pagination sidecar's
     ``[label, pos]`` where there is one, else the original's page labels. A
     page without a partner -- the title, the contents -- gets a blank page
-    on its left.
+    on its left, unless an unpaired page of the original in front of the
+    text is left for it.
     """
     import pypdf
     from pypdf.generic import NameObject
@@ -269,9 +295,21 @@ def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
     for label, idx in listed:
         seen[label] = seen.get(label, 0) + 1
         where[(label, seen[label])] = idx
+    idxs = [where.get(k) for k in keys]
+    used = {x for x in idxs if x is not None}
+    if used:
+        # The original's pages in front of the first one paired -- the cover
+        # sheet of a journal article, an unnumbered title -- stand beside the
+        # setting's unpaired pages in front of it, from the back: the cover
+        # sheet beside its imprint, so that the original is there whole.
+        lead = next(i for i, x in enumerate(idxs) if x is not None)
+        spare = [j for j in range(min(used)) if j not in used]
+        empty = [i for i in range(lead) if idxs[i] is None]
+        for i, j in zip(reversed(empty), reversed(spare)):
+            idxs[i] = j
     # From the back, so that every index in front stays where it was.
     for i in reversed(range(len(keys))):
-        idx = where.get(keys[i])
+        idx = idxs[i]
         if idx is not None and 0 <= idx < len(reader.pages):
             writer.insert_page(reader.pages[idx], i)
             page = writer.pages[i]
@@ -374,10 +412,20 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
     prof["running_heads"] = running_heads and prof.get("running_heads", False)
     extra = prof.pop("extra", None)
-    if overrun == "extra":
+    # The parallel text's page has the size of the original's, in both forms:
+    # in a viewer showing two pages at a time the two then share one scale.
+    # Where a page needs more room, the extra form adds a page, the extended
+    # form runs the page on downwards; a page that needs less keeps the
+    # original's height, its notes at its foot.
+    least = None
+    if extra is not None:
         width, height = _page_size(Path(original) if original else None, pairs,
                                    prof["width"], extra["ratio"])
-        prof.update(auto_height=False, width=width, height=height, min_size=extra["min_size"])
+        prof.update(width=width, min_size=extra["min_size"])
+        if overrun == "extra":
+            prof.update(auto_height=False, height=height)
+        else:
+            least = height * 72 / 25.4
     if lang:
         model["meta"]["lang"] = lang
     model["citation"] = colophon.citation(model["meta"].get("original"), model["meta"].get("lang"))
@@ -400,6 +448,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             tried.append((s, 0.0))
             break
         labels, overflow = _labels(pmarks, total, prof["per_page"])
+        if least is not None:
+            heights = _heights(pdf)
+            overflow = [m["label"] for m in pmarks if heights[m["page"] - 1] > least + 0.5]
         share = len(overflow) / len(pmarks) if pmarks else 0.0
         tried.append((s, share))
         setting = (s, pdf, pmarks, total, labels, overflow)
@@ -415,6 +466,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             if not prof.get("parity"):
                 break
     s, pdf, pmarks, total, labels, overflow = chosen or setting
+    if least is not None and pmarks:
+        pdf, pmarks, total = _compile(*_padded(model, prof, pmarks, _heights(pdf), least), s)
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)

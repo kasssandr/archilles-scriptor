@@ -621,7 +621,7 @@ def test_the_parallel_text_with_its_original_is_one_file_of_spreads(tmp_path):
         typeset(master, tmp_path / "x.pdf", "page_for_page", original=original)
 
 
-def test_the_parallel_text_sets_each_page_of_the_original_on_one_page_as_long_as_it_needs(tmp_path):
+def test_the_parallel_text_sets_each_page_of_the_original_on_one_page_run_on_where_needed(tmp_path):
     pytest.importorskip("typst")
     pypdf = pytest.importorskip("pypdf")
     from scriptor.typeset import typeset
@@ -634,8 +634,13 @@ def test_the_parallel_text_sets_each_page_of_the_original_on_one_page_as_long_as
     reader = pypdf.PdfReader(str(out))
     labels = [reader.page_labels[i] for i in range(len(reader.pages))]
     heights = [float(p.mediabox.height) for p in reader.pages]
-    assert labels == ["1", "2", "3"] and not report.overflow
-    assert heights[1] > 2 * heights[0]
+    # One page each; a short page keeps the original's height (without the
+    # original's PDF: half as high again as wide), the long one runs on and
+    # is counted as having run over.
+    assert labels == ["1", "2", "3"] and report.overflow == ["2"]
+    assert abs(heights[0] - heights[2]) < 0.5 and heights[1] > 1.5 * heights[0]
+    widths = {round(float(p.mediabox.width)) for p in reader.pages}
+    assert len(widths) == 1 and abs(heights[0] / float(reader.pages[0].mediabox.width) - 1.5) < 0.01
     # Which page of the source PDF each label stands for, from the sidecar.
     assert json.loads(reader.metadata["/ScriptorOriginalPages"]) == [["1", 1], ["2", 2], ["3", 3]]
 
@@ -700,3 +705,26 @@ def test_the_profiles_old_names_are_still_understood(tmp_path):
     from scriptor.typeset import ALIASES, PROFILES
     assert ALIASES == {"reference": "page_for_page", "synopse": "parallel"}
     assert all(new in PROFILES for new in ALIASES.values())
+
+
+def test_a_page_mark_right_before_the_main_region_opens_its_first_page(tmp_path):
+    # "[p. 173]" set by hand above "[region: main]" says what it says below it:
+    # the page is the text's first, not a page of the front matter.
+    body = ("[region: front-matter]\n\nCover sheet of the journal.\n\n[p. 173]\n\n"
+            "[region: main]\n\n# Title\n\nText.\n\n[p. 174]\n\nMore.\n")
+    m = document_model(_master(tmp_path, body))
+    assert ("page", "173") in _kinds(m) and not any(p.get("label") == "173" for p in m.get("front", []))
+
+
+def test_the_parallel_text_leaves_no_page_blank_for_recto_or_verso(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    body = ("[region: front-matter]\n\nCover sheet of the journal.\n\n[region: main]\n\n"
+            "[p. 1]\n\n# Title\n\nText.\n\n[p. 2]\n\nMore.\n")
+    master = _master(tmp_path, body, labels=["1", "2"])
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "parallel")
+    reader = pypdf.PdfReader(str(out))
+    assert all(p.extract_text().strip() for p in reader.pages)

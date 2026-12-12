@@ -15,6 +15,12 @@
 #let doc = json("doc.json")
 #let prof = doc.profile
 #let even = prof.per_page == 2
+// A setting read as one page beside another (the parallel text) knows no
+// recto and verso: a page left blank to reach one would be a spread with
+// nothing on it.
+#let sided = prof.at("sided", default: true)
+#let recto(weak: false) = if sided { pagebreak(weak: weak, to: "odd") } else { pagebreak(weak: weak) }
+#let verso() = if sided { pagebreak(to: "even") } else { pagebreak() }
 #let flow = doc.meta.flow
 // The source's title page as an image stands for the title page set here.
 #let title-image = doc.blocks.any(b => b.t == "titleimage")
@@ -195,7 +201,7 @@
   }))
   pagebreak()
   place(bottom, provenance-note)
-  pagebreak(to: "odd")
+  recto()
 }
 
 // A page of the source's front matter: its headings centred in their sizes,
@@ -220,8 +226,8 @@
 // are gone, a blank page is set only where a side asks for it.
 #if front-pages.len() > 0 {
   for (i, p) in front-pages.enumerate() {
-    if p.side == "recto" { pagebreak(weak: i == 0, to: "odd") }
-    else if p.side == "verso" { pagebreak(to: "even") }
+    if p.side == "recto" { recto(weak: i == 0) }
+    else if p.side == "verso" { verso() }
     else if i > 0 { pagebreak() }
     if p.kind == "title" {
       align(center + horizon, front-content(p.blocks))
@@ -247,7 +253,7 @@
       front-content(p.blocks, justify: true)
     }
   }
-  pagebreak(to: "odd")
+  recto()
 }
 
 #{
@@ -261,15 +267,18 @@
       align(center + horizon, picture(b + (alone: true)))
       pagebreak()
       if prof.title_page { place(bottom, float: true, clearance: 1.5em, provenance-note) }
-      if flow or b.at("own_verso", default: false) { pagebreak(to: "odd") }
+      if flow or b.at("own_verso", default: false) { recto() }
     } else if b.t == "image" {
       if b.at("file", default: none) != none { picture(b) }
     } else if b.t == "body" {
       started = true
-      if (prof.title_page and not title-image) or b.front { pagebreak(weak: true, to: "odd") }
+      if (prof.title_page and not title-image) or b.front { recto(weak: true) }
       if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
       [#metadata(none) <textstart>]
     } else if b.t == "page" {
+      // A page of the original's height that ends early ends with the room
+      // it leaves: its notes and its number stay at its foot.
+      if b.at("pad", default: 0) > 0 { v(b.pad * 1pt) }
       if not b.at("first", default: false) { next-page() }
       context [#metadata((label: b.label, page: here().page())) <pmark>]
     } else if b.t == "break" {
@@ -278,7 +287,7 @@
       v(22%)
       for p in b.paras { align(center, par(first-line-indent: 0pt, justify: false, runs(p))) }
     } else if b.t == "toc" {
-      pagebreak(weak: true, to: "odd")
+      recto(weak: true)
       heading(level: 1, outlined: false,
               if b.runs.len() > 0 { runs(b.runs) } else if doc.meta.lang == "de" [Inhalt] else [Contents])
       outline(title: none, depth: 2)
@@ -343,4 +352,5 @@
       if b.at("notes", default: false) { align(center, t) } else { figure(alt: summary, t) }
     }
   }
+  if prof.at("last_pad", default: 0) > 0 { v(prof.last_pad * 1pt) }
 }

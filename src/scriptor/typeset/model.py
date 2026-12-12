@@ -931,6 +931,15 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
         # Emphasis does not run on over a block boundary: an unclosed "*" is a
         # stray asterisk, not italics for the rest of the book.
         inline.italic = inline.bold = False
+    # A page mark that stands last in the front matter, the next region's text
+    # right after it, opens the page on which that region begins: "[p. 173]"
+    # before "[region: main]" says what it says after it. A blank page of the
+    # front matter (a mark with another mark after it) stays where it is.
+    for i, b in enumerate(blocks[:-1]):
+        after = blocks[i + 1]
+        if (b["t"] == "page" and b.get("fm") and after["t"] != "page"
+                and after.get("region") != "front-matter"):
+            del b["fm"]
     lang = language(doc.body, metadata)
     printed = _letter_enrichments(blocks, lang)
     blocks = _pull_pages_before_headings(blocks)
