@@ -490,11 +490,12 @@ def _settings(tag: str) -> str:
 
 def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
                note_style: str = "auto", enrichments: str = "notes",
-               note_form: str = "auto") -> DocxReport:
-    """Write ``master`` as a Word document at ``out`` (see module doc)."""
+               note_form: str = "auto", colophon_note: str = "") -> DocxReport:
+    """Write ``master`` as a Word document at ``out`` (see module doc);
+    ``colophon_note`` is added to the colophon behind the citation."""
     master, out = Path(master), Path(out)
     model = document_model(master, flow=True, note_style=note_style, lang=lang, enrichments=enrichments,
-                           note_form=note_form)
+                           note_form=note_form, colophon_note=colophon_note)
     meta = model["meta"]
     lang = (lang or meta["lang"] or "en").split("-")[0]
     tag = _tag(lang) or "en-US"
@@ -511,6 +512,8 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
     def provenance() -> None:
         if cited:
             w.para(f"<w:r>{_t(cited)}</w:r>", "Colophon")
+        for p in model["colophon_note"]:
+            w.para(w.runs(p), "Colophon")
         w.para(f"<w:r>{_t(colophon.docx(model, lang))}</w:r>", "Colophon")
 
     # The source's own front matter, page by page (model._source_front); its
@@ -638,8 +641,8 @@ def write_docx(master: str | Path, out: str | Path, *, lang: str | None = None,
 
 
 def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto",
-         enrichments: str = "notes", note_form: str = "auto") -> int:
+         enrichments: str = "notes", note_form: str = "auto", colophon_note: str = "") -> int:
     out = out or Path.cwd() / f"{src.stem}.docx"
     print(write_docx(src, out, lang=lang, note_style=note_style, enrichments=enrichments,
-                     note_form=note_form).text())
+                     note_form=note_form, colophon_note=colophon_note).text())
     return 0

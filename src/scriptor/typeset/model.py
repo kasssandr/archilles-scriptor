@@ -874,9 +874,29 @@ def _letter_enrichments(blocks: list[dict], lang: str) -> dict[str, str]:
     return printed
 
 
+def note_paragraphs(text: str) -> list[list[dict]]:
+    """A note added to the colophon as paragraphs of runs: a blank line
+    divides two paragraphs, a line break stays one, as a note of this kind
+    names a translator on one line and a title on the next. Emphasis is
+    Markdown's."""
+    out = []
+    for para in re.split(r"\n\s*\n", text.replace("\r\n", "\n").strip()):
+        lines = [ln.strip() for ln in para.split("\n") if ln.strip()]
+        if not lines:
+            continue
+        inline = _Inline(None, pages=False)
+        runs: list[dict] = []
+        for k, line in enumerate(lines):
+            if k:
+                runs.append({"t": "br"})
+            runs += inline.runs(line)
+        out.append(runs)
+    return out
+
+
 def document_model(master: str | Path, *, flow: bool = False, note_style: str = "auto",
                    lang: str | None = None, enrichments: str = "notes",
-                   note_form: str = "auto") -> dict:
+                   note_form: str = "auto", colophon_note: str = "") -> dict:
     """The master at ``master`` as blocks, runs and notes (see module doc).
 
     With ``flow`` the blocks run on without the source's pages (``_flow``).
@@ -888,7 +908,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
     short ones kept in the text; ``inline`` leaves them all where the master
     has them; ``none`` leaves them out, for the reading edition. ``note_form``
     says how the numbers are printed, raised or raised with a bracket
-    (``notestyle.resolve_form``).
+    (``notestyle.resolve_form``). ``colophon_note`` is what the person who
+    orders the setting adds to its colophon (``note_paragraphs``).
     """
     if enrichments not in enr.MODES:
         raise ValueError(f"unknown mode {enrichments!r} for enrichments (known: {', '.join(enr.MODES)})")
@@ -1035,6 +1056,7 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
                 else running_head(title)),
         },
         "imprint": imprint,
+        "colophon_note": note_paragraphs(colophon_note),
         "front_pages": front_pages,
         "blocks": blocks,
         "notes": notes,

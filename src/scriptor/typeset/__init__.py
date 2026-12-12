@@ -629,7 +629,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             original: str | Path | None = None, note_style: str = "auto",
             enrichments: str = "notes", running_heads: bool = True,
             note_form: str = "auto", overrun: str = "extended",
-            design: str | None = None, font: str | None = None, paper: str = "octavo") -> Report:
+            design: str | None = None, font: str | None = None, paper: str = "octavo",
+            colophon_note: str = "") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -658,6 +659,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     one that fits the text: plain for an essay, ornamented for a book.
     ``font`` is one of ``FONT_SETS``, by default the design's. ``paper`` is
     the page of a flowing setting (``PAPERS``).
+
+    ``colophon_note`` is added to the colophon behind the citation of the
+    original (``model.note_paragraphs``).
     """
     import pypdf
 
@@ -683,7 +687,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     master, out = Path(master), Path(out)
     pairs = _page_pairs(master, pagination)
     model = document_model(master, flow=flow, note_style=note_style, lang=lang, enrichments=enrichments,
-                           note_form=note_form)
+                           note_form=note_form, colophon_note=colophon_note)
     design = design or ("plain" if model["meta"].get("essay") else "ornamented")
     font = font or DESIGN_FONT[design]
     face = FONT_SETS[font]
@@ -907,7 +911,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
          original: Path | None = None, note_style: str = "auto", enrichments: str = "notes",
          running_heads: bool = True, note_form: str = "auto",
          overrun: str = "extended", design: str | None = None, font: str | None = None,
-         paper: str = "octavo") -> int:
+         paper: str = "octavo", colophon_note: str = "") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -921,7 +925,8 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks, pagination=pagination, original=original,
                      note_style=note_style, enrichments=enrichments, running_heads=running_heads,
-                     note_form=note_form, overrun=overrun, design=design, font=font, paper=paper)
+                     note_form=note_form, overrun=overrun, design=design, font=font, paper=paper,
+                     colophon_note=colophon_note)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept

@@ -253,6 +253,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     for parser in (ts, ep, dx):
         parser.add_argument(
+            "--colophon-note", type=Path, default=None,
+            help="a text file whose words are added to the colophon behind the citation of "
+                 "the original: a note on this edition. A blank line divides paragraphs, a "
+                 "line break stays one; *emphasis* as in Markdown")
+        parser.add_argument(
             "--enrichments", "--additions", dest="enrichments",
             choices=("notes", "inline", "none"), default="notes",
             help="what is added to the text beyond the author's: translations ([Transl.: …]) "
@@ -461,15 +466,16 @@ def _dispatch(args, parser) -> int:
                             note_style=args.note_style, enrichments=args.enrichments,
                             running_heads=not args.no_running_heads,
                             note_form=args.note_form, overrun=args.overrun,
-                            design=args.design, font=args.font, paper=args.paper)
+                            design=args.design, font=args.font, paper=args.paper,
+                            colophon_note=_read_note(args.colophon_note))
     elif args.cmd == "epub":
         from scriptor.typeset import epub
         return epub.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
-                         args.note_form)
+                         args.note_form, _read_note(args.colophon_note))
     elif args.cmd == "docx":
         from scriptor.typeset import docx
         return docx.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
-                         args.note_form)
+                         args.note_form, _read_note(args.colophon_note))
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)
@@ -510,6 +516,11 @@ def _dispatch(args, parser) -> int:
     else:  # pragma: no cover
         parser.error(f"unknown command {args.cmd!r}")
     return 0
+
+
+def _read_note(path: Path | None) -> str:
+    """The words of ``--colophon-note``, '' without one."""
+    return path.read_text(encoding="utf-8-sig") if path else ""
 
 
 def _dispatch_ab(args) -> int:

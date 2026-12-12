@@ -218,6 +218,7 @@
   set par(first-line-indent: 0pt)
   for p in doc.imprint { par(runs(p)) }
   if doc.at("citation", default: "") != "" { par(doc.citation) }
+  for p in doc.at("colophon_note", default: ()) { par(runs(p)) }
   par(doc.provenance)
 }
 
