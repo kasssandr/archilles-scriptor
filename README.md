@@ -332,7 +332,12 @@ page of its own (`page_for_page`), on two pages for a tablet held sideways
 (`tablet`), or beside the original as a parallel text (`parallel`). There a page that needs more
 room than the original's either runs as long as it needs (`--overrun
 extended`) or keeps the original's size and runs on to an extra page, beside
-which the original's page stands again (`--overrun extra`). With `--flow` the
+which the original's page stands again (`--overrun extra`). Given the
+original's PDF, the parallel text stands in the original's type area, read from
+the page image, and each paragraph begins level with its counterpart. A page
+whose translation does not fit widens step by step towards the margins; where
+even that is not enough, it keeps the original's comfortable measure and runs
+on. With `--flow` the
 text runs on and the original's page numbers stand in the text or the margin.
 The EPUB flows too and knows the original's pages in its page list. The Word
 document is for further work: its notes are real footnotes, which Word counts
