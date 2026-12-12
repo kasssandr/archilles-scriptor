@@ -220,11 +220,12 @@ def test_the_reference_size_goes_down_until_no_page_runs_over(tmp_path, monkeypa
         "missing_images": []})
     monkeypatch.setattr("pypdf.PdfReader", lambda *a: type("R", (), {"pages": [], "pdf_header": "%PDF-1.7"})())
     monkeypatch.setattr("pypdf.PdfWriter", lambda **k: _NullWriter())
-    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "page_for_page")
+    # Libertinus: the profile's sizes are its own, unscaled.
+    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "page_for_page", font="libertinus")
     assert report.size == 10 and not report.overflow
     # The tablet keeps its pages in step by itself (four, never three): the
     # share is enough there.
-    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "tablet")
+    report = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", "tablet", font="libertinus")
     assert report.size == 11.5 and report.overflow == ["1"]
 
 
@@ -728,3 +729,47 @@ def test_the_parallel_text_leaves_no_page_blank_for_recto_or_verso(tmp_path):
     typeset(master, out, "parallel")
     reader = pypdf.PdfReader(str(out))
     assert all(p.extract_text().strip() for p in reader.pages)
+
+
+def test_design_font_and_paper(tmp_path, monkeypatch):
+    """An essay is set plain in Noto Serif, a book ornamented in EB Garamond;
+    either can be chosen, and a flowing setting takes the paper asked for."""
+    pytest.importorskip("pypdf")
+    import scriptor.typeset as ts
+
+    seen = {}
+
+    def fake(model, prof, size):
+        seen.update(prof=prof, meta=model["meta"], size=size)
+        return b"", [{"label": "1", "page": 1}], 1
+
+    def model_of(essay):
+        return lambda *a, **k: {"meta": {"master": "m", "format_version": "", "flow": k.get("flow", False),
+                                         "essay": essay}, "blocks": [], "missing_images": []}
+
+    monkeypatch.setattr(ts, "_compile", fake)
+    monkeypatch.setattr("pypdf.PdfReader", lambda *a: type("R", (), {"pages": [], "pdf_header": "%PDF-1.7"})())
+    monkeypatch.setattr("pypdf.PdfWriter", lambda **k: _NullWriter())
+
+    monkeypatch.setattr(ts, "document_model", model_of(True))
+    r = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", flow=True)
+    assert (r.design, r.font) == ("plain", "Noto Serif") and seen["prof"]["fonts"][0] == "Noto Serif"
+    assert seen["meta"]["font"] == "Noto Serif" and r.paper == "octavo"
+
+    monkeypatch.setattr(ts, "document_model", model_of(False))
+    r = ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", flow=True, paper="a4", font="gentium")
+    assert (r.design, r.font) == ("ornamented", "Gentium Book Plus")
+    assert seen["prof"]["width"] == 210 and seen["prof"]["outside"] > 60 and seen["prof"]["design"] == "ornamented"
+
+    with pytest.raises(ValueError):
+        ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", paper="a5")      # not flowing: the original's pages
+    with pytest.raises(ValueError):
+        ts.typeset(tmp_path / "m.md", tmp_path / "m.pdf", design="baroque")
+
+
+def test_the_colophon_names_the_face():
+    from scriptor.typeset import colophon
+    model = {"meta": {"lang": "de", "master": "m.md", "flow": True, "font": "EB Garamond"}, "blocks": []}
+    assert colophon.pdf(model, "page_for_page").endswith("Gesetzt aus der EB Garamond.")
+    model["meta"]["lang"] = "en"
+    assert colophon.pdf(model, "page_for_page").endswith("Set in EB Garamond.")

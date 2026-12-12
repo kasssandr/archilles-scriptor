@@ -218,6 +218,17 @@ def build_parser() -> argparse.ArgumentParser:
     ts.add_argument("--marks", choices=("inline", "margin"), default="inline",
                     help="with --flow, where the original's page numbers stand: inline in "
                          "brackets, or in the outer margin with a stroke in the text")
+    ts.add_argument("--design", choices=("ornamented", "plain"), default=None,
+                    help="ornamented: centred heads in small capitals, a chapter's opening words "
+                         "in small capitals, a vignette at the end, as a book is set; plain: heads "
+                         "flush left in semibold, nothing added, as a journal sets an essay "
+                         "(default: plain for an essay, ornamented for a book)")
+    ts.add_argument("--font", choices=("garamond", "libertinus", "noto", "gentium"), default=None,
+                    help="EB Garamond, Libertinus Serif, Noto Serif or Gentium Book Plus "
+                         "(default: Garamond when ornamented, Noto Serif when plain)")
+    ts.add_argument("--paper", choices=("octavo", "a5", "a4", "letter"), default="octavo",
+                    help="with --flow, the page: octavo 150 x 225 mm, A5, or a working copy on "
+                         "A4 or US Letter with a wide outer margin for notes")
     ep = sub.add_parser(
         "epub",
         help="prepared Markdown -> EPUB 3 that flows and keeps the original's pages "
@@ -449,7 +460,8 @@ def _dispatch(args, parser) -> int:
                             pagination=args.pagination, original=args.original,
                             note_style=args.note_style, enrichments=args.enrichments,
                             running_heads=not args.no_running_heads,
-                            note_form=args.note_form, overrun=args.overrun)
+                            note_form=args.note_form, overrun=args.overrun,
+                            design=args.design, font=args.font, paper=args.paper)
     elif args.cmd == "epub":
         from scriptor.typeset import epub
         return epub.main(args.src, args.out, args.lang, args.note_style, args.enrichments,

@@ -169,6 +169,19 @@ def enrichments(meta: dict, lang: str | None, notes: str = "footnotes") -> str:
 
 
 def pdf(model: dict, pages: str, marks: str = "inline") -> str:
+    """The colophon of a PDF, and the face it is set in (``_face``)."""
+    return _pdf(model, pages, marks) + _face(model["meta"])
+
+
+def _face(meta: dict) -> str:
+    """Which face the setting is set in, where it names one."""
+    font = meta.get("font")
+    if not font:
+        return ""
+    return f" Gesetzt aus der {font}." if language(meta.get("lang")) == "de" else f" Set in {font}."
+
+
+def _pdf(model: dict, pages: str, marks: str = "inline") -> str:
     """The colophon of a PDF. ``pages`` says how the source's pages are set
     (a profile, or for the parallel text its overrun form); ``marks`` where a
     flowing setting puts the source's page numbers."""

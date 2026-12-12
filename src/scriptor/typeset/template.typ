@@ -29,6 +29,16 @@
 #let front-pages = doc.at("front_pages", default: ())
 #let source-title = front-pages.any(p => p.kind == "title")
 #let letters = "abcdefghijklmnopqrstuvwxyz"
+// The design (typeset.DESIGNS): ornamented as a book is set, plain as a
+// journal sets an essay.
+#let ornate = prof.at("design", default: "plain") == "ornamented"
+
+// The vignette of an ornamented setting: a lozenge between two fine rules,
+// drawn, so that every face has it.
+#let vignette = align(center, box(height: 0.6em, align(horizon, stack(dir: ltr, spacing: 0.45em,
+  line(length: 1.4cm, stroke: 0.4pt),
+  rotate(45deg, square(size: 0.32em, fill: black)),
+  line(length: 1.4cm, stroke: 0.4pt)))))
 
 // The label of the physical page `p`: the label of the last page marker at
 // or before it, with a letter where its page of the original spans several pages.
@@ -76,11 +86,17 @@
   if words == "" { return none }
   set text(size: prof.folio * 1pt, hyphenate: false)
   set par(first-line-indent: 0pt, justify: false)
-  block(width: 100%, inset: (bottom: 0.35em), stroke: (bottom: 0.4pt),
-        align(if on-left { left } else { right },
-          // A title in capitals throughout is set in small capitals: no guess at
-          // its case, and no shouting at the head of every page.
-          if upper(words) == words { smallcaps(lower(words)) } else { emph(words) }))
+  // A title in capitals throughout is set in small capitals: no guess at
+  // its case, and no shouting at the head of every page.
+  let caps = upper(words) == words
+  if ornate {
+    // Centred in spaced small capitals, with no rule: a book's head.
+    align(center, text(tracking: 0.06em, if caps { smallcaps(lower(words)) } else { smallcaps(words) }))
+  } else {
+    block(width: 100%, inset: (bottom: 0.35em), stroke: (bottom: 0.4pt),
+          align(if on-left { left } else { right },
+            if caps { smallcaps(lower(words)) } else { words }))
+  }
 }
 
 #set document(title: doc.meta.title, author: if doc.meta.author != "" { doc.meta.author } else { () })
@@ -93,8 +109,11 @@
     if prof.at("running_heads", default: false) { running-head(here().page()) }
   },
   footer: context {
-    let l = folio-of(here().page())
-    if l != none { align(center, text(size: prof.folio * 1pt, l)) }
+    let p = here().page()
+    let l = folio-of(p)
+    // Ornamented, the number stands in the middle; plain, at the outer edge.
+    if l != none { align(if ornate { center } else if left-page(p) { left } else { right },
+                         text(size: prof.folio * 1pt, l)) }
   },
 )
 #set text(font: prof.fonts, size: prof.size * 1pt, lang: doc.meta.lang, hyphenate: true)
@@ -105,18 +124,26 @@
 #show footnote.entry: set text(size: prof.note * 1pt)
 #show footnote.entry: set par(leading: 0.5em, first-line-indent: 0pt, hanging-indent: 0pt)
 
-// A chapter head larger; below it, heads in the size of the text, in italics
-// and then in small capitals, as a scholarly book sets its subheads.
+// Ornamented, a chapter head larger and centred, its subheads centred in
+// italics and then in spaced small capitals, as a book sets them. Plain, every
+// head flush left: a chapter's larger in semibold, below it semibold in the
+// size of the text, then italics, as a journal sets them.
 #set heading(numbering: none)
 #show heading: it => {
   set par(first-line-indent: 0pt, justify: false)
   set text(hyphenate: false)
-  let body = if it.level == 1 { text(size: 1.3em, it.body) }
+  let body = if ornate {
+    if it.level == 1 { text(size: 1.3em, it.body) }
     else if it.level == 2 { emph(it.body) }
-    else { smallcaps(it.body) }
+    else { text(tracking: 0.05em, smallcaps(it.body)) }
+  } else {
+    if it.level == 1 { text(size: 1.2em, weight: "semibold", it.body) }
+    else if it.level == 2 { text(weight: "semibold", it.body) }
+    else { emph(it.body) }
+  }
   let above = if it.level == 1 { 1.8em } else { 1.4em }
   block(above: above, below: if it.level == 1 { 1.2em } else { 0.9em }, sticky: true,
-        text(weight: "regular", body))
+        align(if ornate { center } else { left }, text(weight: "regular", body)))
 }
 
 // The contents: this setting's headings, with the page a reader finds them on
@@ -170,6 +197,18 @@
   }
 }
 
+// The first paragraph of a chapter has no indent; ornamented, its first
+// words stand in small capitals, as a book opens a chapter.
+#let opening(rs) = {
+  let i = rs.position(r => r.t == "text" and r.s.trim() != "")
+  let m = if i == none { none } else { rs.at(i).s.match(regex("^\\s*\\S+(?:\\s+\\S+){0,2}")) }
+  if not ornate or m == none { return runs(rs) }
+  let r = rs.at(i)
+  runs(rs.slice(0, i))
+  text(tracking: 0.03em, smallcaps(runs(((..r, s: m.text),))))
+  runs(((..r, s: r.s.slice(m.end)),) + rs.slice(i + 1))
+}
+
 // What the source's title verso says of its printing, and where this setting
 // comes from.
 #let provenance-note = {
@@ -194,11 +233,28 @@
 // comes from.
 #if prof.title_page and not title-image and not source-title {
   set par(first-line-indent: 0pt, justify: false)
-  align(center + horizon, text(hyphenate: false, {
-    if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(1.2em) }
-    text(size: 1.6em, doc.meta.title)
-    if doc.meta.published_in != "" { v(1.2em); text(size: 0.95em, style: "italic", doc.meta.published_in) }
-  }))
+  if ornate {
+    // Centred, the title between two fine rules, the author in small capitals.
+    align(center + horizon, text(hyphenate: false, {
+      if doc.meta.author != "" { text(size: 1.1em, tracking: 0.08em, smallcaps(doc.meta.author)); v(1.6em) }
+      line(length: 35%, stroke: 0.4pt)
+      v(0.9em)
+      text(size: 1.6em, doc.meta.title)
+      v(0.5em)
+      line(length: 35%, stroke: 0.4pt)
+      if doc.meta.published_in != "" { v(1.4em); text(size: 0.95em, style: "italic", doc.meta.published_in) }
+      v(3em)
+      vignette
+    }))
+  } else {
+    // Flush left, set high on the page, with nothing added.
+    v(18%)
+    text(hyphenate: false, {
+      if doc.meta.author != "" { text(size: 1.1em, doc.meta.author); v(0.9em) }
+      text(size: 1.6em, weight: "semibold", doc.meta.title)
+      if doc.meta.published_in != "" { v(1.1em); text(size: 0.95em, style: "italic", doc.meta.published_in) }
+    })
+  }
   pagebreak()
   place(bottom, provenance-note)
   recto()
@@ -258,7 +314,10 @@
 
 #{
   let started = false
+  // A paragraph that opens a chapter, or the text: opened as one.
+  let opens = false
   for b in doc.blocks {
+    if b.t in ("para", "quote", "item", "table", "endnote", "toc") and not (b.t == "para" and opens) { opens = false }
     if b.t == "titleimage" {
       // The first page, as the source's; its verso is the next page of the
       // source, with this setting's note at its foot -- or, where more front
@@ -275,6 +334,7 @@
       if (prof.title_page and not title-image) or b.front { recto(weak: true) }
       if flow { counter(page).update(1); context [#metadata((page: here().page())) <bodystart>] }
       [#metadata(none) <textstart>]
+      opens = true
     } else if b.t == "page" {
       // A page of the original's height that ends early ends with the room
       // it leaves: its notes and its number stay at its foot.
@@ -295,6 +355,7 @@
       if flow and started and b.depth == 1 { pagebreak(weak: true) }
       if b.depth == 1 [#metadata(b.at("short", default: "")) <chap>]
       heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true), runs(b.runs))
+      if started and b.depth == 1 { opens = true }
     } else if b.t == "para" {
       if b.at("entry", default: false) {
         // An entry of a bibliography, an index, a list of abbreviations:
@@ -302,6 +363,9 @@
         par(first-line-indent: 0pt, hanging-indent: 1.5em, runs(b.runs))
       } else if b.at("cont", default: false) {
         par(first-line-indent: 0pt, runs(b.runs))
+      } else if opens {
+        par(first-line-indent: 0pt, opening(b.runs))
+        opens = false
       } else {
         par(runs(b.runs))
       }
@@ -352,5 +416,7 @@
       if b.at("notes", default: false) { align(center, t) } else { figure(alt: summary, t) }
     }
   }
+  // Ornamented, a flowing text ends with a vignette.
+  if ornate and flow { v(2.2em); vignette }
   if prof.at("last_pad", default: 0) > 0 { v(prof.last_pad * 1pt) }
 }
