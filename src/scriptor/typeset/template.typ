@@ -142,7 +142,8 @@
     else { emph(it.body) }
   }
   let above = if it.level == 1 { 1.8em } else { 1.4em }
-  block(above: above, below: if it.level == 1 { 1.2em } else { 0.9em }, sticky: true,
+  // As wide as the text: a block of its own width would centre nothing.
+  block(width: 100%, above: above, below: if it.level == 1 { 1.2em } else { 0.9em }, sticky: true,
         align(if ornate { center } else { left }, text(weight: "regular", body)))
 }
 
@@ -197,8 +198,9 @@
   }
 }
 
-// The first paragraph of a chapter has no indent; ornamented, its first
-// words stand in small capitals, as a book opens a chapter.
+// The first paragraph under a head of the first or second rank has no
+// indent; ornamented, its first words stand in small capitals, as a book
+// opens a chapter.
 #let opening(rs) = {
   let i = rs.position(r => r.t == "text" and r.s.trim() != "")
   let m = if i == none { none } else { rs.at(i).s.match(regex("^\\s*\\S+(?:\\s+\\S+){0,2}")) }
@@ -354,8 +356,14 @@
     } else if b.t == "heading" {
       if flow and started and b.depth == 1 { pagebreak(weak: true) }
       if b.depth == 1 [#metadata(b.at("short", default: "")) <chap>]
-      heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true), runs(b.runs))
-      if started and b.depth == 1 { opens = true }
+      // A head the original printed in capitals throughout is set in small
+      // capitals, as the running head is: no guess at its case.
+      let texts = b.runs.filter(r => r.t == "text")
+      let caps = texts.len() > 0 and texts.all(r => upper(r.s) == r.s) and texts.any(r => lower(r.s) != r.s)
+      heading(level: calc.min(b.depth, 6), outlined: b.at("outlined", default: true),
+              if caps { smallcaps(runs(b.runs.map(r => if r.t == "text" { (..r, s: lower(r.s)) } else { r }))) }
+              else { runs(b.runs) })
+      if started and b.depth <= 2 { opens = true }
     } else if b.t == "para" {
       if b.at("entry", default: false) {
         // An entry of a bibliography, an index, a list of abbreviations:
