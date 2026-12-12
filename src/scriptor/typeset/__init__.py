@@ -194,6 +194,19 @@ def _labels(marks: list[dict], total: int, per_page: int) -> tuple[list[str], li
     return labels, overflow
 
 
+def _overflow(pdf: bytes, marks: list[dict], total: int, prof: dict,
+              least: float | None) -> tuple[list[str], list[str]]:
+    """The label of every physical page, and the original's pages that ran
+    over: onto a further page (``_labels``), or where a page runs on
+    downwards as long as it needs, longer than ``least`` points. A setting
+    tried again is held to the same measure as the one it would replace."""
+    labels, over = _labels(marks, total, prof["per_page"])
+    if least is not None:
+        heights = _heights(pdf)
+        over = [m["label"] for m in marks if heights[m["page"] - 1] > least + 0.5]
+    return labels, over
+
+
 def _heights(pdf: bytes) -> list[float]:
     """The height in points of every page of a setting."""
     import pypdf
@@ -716,6 +729,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             prof.update(auto_height=False, height=height)
         else:
             least = height * 72 / 25.4
+            prof["least"] = round(least, 2)
     if not flow:
         _page_ends(model)
     if lang:
@@ -740,10 +754,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
         def attempt() -> tuple:
             aligned = _aligned(model, prof, pages, prof["width"], height, widen, lift)
             pdf, pmarks, total = _compile(aligned, prof, s)
-            labels, over = _labels(pmarks, total, prof["per_page"])
-            if least is not None:
-                heights = _heights(pdf)
-                over = [m["label"] for m in pmarks if heights[m["page"] - 1] > least + 0.5]
+            labels, over = _overflow(pdf, pmarks, total, prof, least)
             return aligned, (s, pdf, pmarks, total, labels, over)
 
         aligned, chosen = attempt()
@@ -805,10 +816,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             chosen = (s, pdf, pmarks, total, [], [])
             tried.append((s, 0.0))
             break
-        labels, overflow = _labels(pmarks, total, prof["per_page"])
-        if least is not None:
-            heights = _heights(pdf)
-            overflow = [m["label"] for m in pmarks if heights[m["page"] - 1] > least + 0.5]
+        labels, overflow = _overflow(pdf, pmarks, total, prof, least)
         share = len(overflow) / len(pmarks) if pmarks else 0.0
         tried.append((s, share))
         setting = (s, pdf, pmarks, total, labels, overflow)
@@ -840,7 +848,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
                                          else b for b in model["blocks"]])
             found = []
             again = _compile(filled, prof, s, found)
-            if again[2] <= total and _labels(again[1], again[2], prof["per_page"])[1] == overflow:
+            if again[2] <= total and _overflow(*again, prof, least)[1] == overflow:
                 model, (pdf, pmarks, total) = filled, again
                 # A word the spaces could not take up goes over the leaf
                 # with the rest of its sentence.
@@ -851,7 +859,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
         moved = _carry_over(model, {i: sizes[i] for i in alone if i in sizes})
         if moved is not None:
             again = _compile(moved, prof, s)
-            if again[2] <= total and _labels(again[1], again[2], prof["per_page"])[1] == overflow:
+            if again[2] <= total and _overflow(*again, prof, least)[1] == overflow:
                 model, (pdf, pmarks, total) = moved, again
     if least is not None and pmarks:
         pdf, pmarks, total = _compile(*_padded(model, prof, pmarks, _heights(pdf), least), s)

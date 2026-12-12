@@ -232,9 +232,13 @@
                 else { image(b.file, width: 100%, alt: b.alt) })
 })
 
+// Where the pages run on downwards as long as they need, the pages before
+// the text, having no page of the original to match, keep the original's
+// height (``least``).
 // Title page and its verso: what the volume is, and where this setting
 // comes from.
 #if prof.title_page and not title-image and not source-title {
+  set page(height: prof.least * 1pt) if prof.at("least", default: none) != none
   set par(first-line-indent: 0pt, justify: false)
   if ornate {
     // Centred, the title between two fine rules, the author in small capitals.
@@ -284,6 +288,7 @@
 // source (i, iii, v) on the right, an even one on the left; its blank pages
 // are gone, a blank page is set only where a side asks for it.
 #if front-pages.len() > 0 {
+  set page(height: prof.least * 1pt) if prof.at("least", default: none) != none
   for (i, p) in front-pages.enumerate() {
     if p.side == "recto" { recto(weak: i == 0) }
     else if p.side == "verso" { verso() }
