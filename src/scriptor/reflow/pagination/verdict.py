@@ -228,6 +228,7 @@ def run_verdict(pages, params: FitParams | None = None,
             attested.setdefault(seg.start_pos, []).append(pos)
 
     verdict = Verdict(plan=plan, description="none", band=band)
+    first_printed = min((p for ps in attested.values() for p in ps), default=None)
 
     for p in pages:
         pos = pos_of(p)
@@ -291,7 +292,16 @@ def run_verdict(pages, params: FitParams | None = None,
             # -- lost the label it had. A run never leaves its own segment
             # anyway, because ``lo`` is a position inside it.
             front = pos < lo and plan.value_at(seg.start_pos) == 1
-            if not (enclosed or front):
+            # One page back is allowed in front of the first number the volume
+            # prints, where the run is attested more than once: the opening
+            # page of an article carries no number at the head where all the
+            # others do. It is one page only -- a misread year stands alone and
+            # attests nothing twice, and nothing further back is claimed; and
+            # only at the start of the count, since further in, the page in
+            # front of a run may be a plate the volume does not count.
+            opening = (pos == lo - 1 and lo == first_printed
+                       and len(attested.get(seg.start_pos, [])) >= 2)
+            if not (enclosed or front or opening):
                 continue
             computed = plan.label_of(pos)
             if computed is None:

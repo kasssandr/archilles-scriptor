@@ -123,10 +123,11 @@ def test_a_script_change_leaves_the_page_between_undecided():
     assert _labels(pages) == ["iii", "iv", None, "3", "4"]
 
 
-def test_a_backwards_run_does_not_start_from_a_roman_label():
+def test_a_roman_run_reaches_back_one_page_only():
+    # One page back only, in front of the first printed number.
     pages = [_page(1, None), _page(2, None), _page(3, "vii"), _page(4, "viii")]
     reconcile_page_numbers(pages)
-    assert _labels(pages) == [None, None, "vii", "viii"]
+    assert _labels(pages) == [None, "vi", "vii", "viii"]
 
 
 def test_the_tail_is_never_extrapolated():

@@ -97,10 +97,12 @@ def test_a_script_change_leaves_the_page_between_undecided():
     assert _labels(pages) == ["iii", "iv", None, "3", "4"]
 
 
-def test_a_backwards_run_does_not_start_from_a_roman_label():
+def test_a_roman_run_reaches_back_one_page_only():
+    # Only the one page in front of the first printed number is reached
+    # (the opening page, as an article's), never the pages before it.
     pages = [_page(1), _page(2), _page(3, "vii"), _page(4, "viii")]
     run_verdict(pages)
-    assert _labels(pages) == [None, None, "vii", "viii"]
+    assert _labels(pages) == [None, "vi", "vii", "viii"]
 
 
 def test_the_arabic_count_reaches_its_own_page_one_behind_a_front_matter():
@@ -123,12 +125,14 @@ def test_the_arabic_count_reaches_its_own_page_one_behind_a_front_matter():
     ]
 
 
-def test_a_later_segment_that_starts_at_a_year_reaches_nothing_backwards():
+def test_a_later_segment_that_starts_at_a_year_reaches_one_page_back_only():
     # L'Empire prints its edition year "1972" in the imprint. A segment founded
     # on it must not count the pages before it as 1968, 1969, 1970.
+    # Two years in a row read as a run reach the one page in front of them,
+    # as an article's opening page would be reached; nothing further back.
     pages = [_page(1), _page(2), _page(3, "1972"), _page(4, "1973")]
     run_verdict(pages)
-    assert [p.label for p in pages[:2]] == [None, None]
+    assert [p.label for p in pages[:2]] == [None, "1971"]
 
 
 def test_a_fully_printed_volume_is_untouched():
@@ -224,7 +228,7 @@ def test_counting_backwards_needs_the_floor_it_claims():
     # decide the case before the floor was ever consulted.
     pages = [_page(1), _page(2), _page(3), _page(4, "1972"), _page(5, "1973")]
     run_verdict(pages)
-    assert _labels(pages) == [None, None, None, "1972", "1973"]
+    assert _labels(pages) == [None, None, "1971", "1972", "1973"]
 
 
 def test_a_lone_year_on_an_imprint_page_founds_nothing():
@@ -301,3 +305,21 @@ def test_the_printed_page_still_outranks_the_contents():
                            printed="3")]
     run_verdict(pages, chapters=starts)
     assert pages[2].label_source == "printed"
+
+
+def test_the_opening_page_of_an_article_is_counted_one_back():
+    # A journal article behind a cover sheet: its first page prints no number,
+    # the second prints 468. The page in front of the first printed number is
+    # 467; the cover sheet in front of that is not counted.
+    pages = [_page(1), _page(2), _page(3, "468"), _page(4, "469"), _page(5, "470")]
+    run_verdict(pages)
+    assert _labels(pages) == [None, "467", "468", "469", "470"]
+    assert pages[1].label_source == "computed"
+
+
+def test_a_plate_in_front_of_a_later_run_is_not_counted():
+    # Further in, the page in front of a run may be a plate the volume does
+    # not count: only the start of the count reaches one page back.
+    pages = [_page(1, "11"), _page(2, "12"), _page(3), _page(4), _page(5, "14"), _page(6, "15")]
+    run_verdict(pages)
+    assert _labels(pages) == ["11", "12", None, None, "14", "15"]
