@@ -320,6 +320,7 @@ number. Running it twice changes nothing the second time.
 ```bash
 scriptor typeset book.md                          # PDF, page for page
 scriptor typeset book.md --flow --marks margin    # PDF that runs on
+scriptor typeset essay.md --flow --paper a4 --design ornamented --font gentium
 scriptor typeset book.de.md --profile parallel --original book.pdf --overrun extra
 scriptor epub book.md                             # EPUB 3
 scriptor docx book.md                             # Word
@@ -337,6 +338,19 @@ The EPUB flows too and knows the original's pages in its page list. The Word
 document is for further work: its notes are real footnotes, which Word counts
 itself where the original counts on, in a section of their own where the original
 begins again from 1; the original's pages are bookmarks.
+
+A PDF has a design. `--design ornamented` sets it as a book is set: centred
+heads in spaced small capitals, a chapter's opening words in small capitals, a
+vignette at the end. `--design plain` sets it as a journal sets an essay: heads
+flush left in semibold and nothing added. By default an essay (a text of one
+chapter at most) is plain and a book ornamented. Four faces come with Scriptor,
+each with polytonic Greek and Cyrillic and with Hebrew beside it: EB Garamond,
+Libertinus Serif, Noto Serif and Gentium Book Plus (`--font garamond`,
+`libertinus`, `noto`, `gentium`; by default Garamond when ornamented and Noto
+Serif when plain). A setting that runs on can take another page (`--paper`):
+octavo 150 × 225 mm, A5, or a working copy on A4 or US Letter with a wide outer
+margin for notes by hand. The faces are under the SIL Open Font License; their
+licences lie beside them in `typeset/fonts/`.
 
 Enrichments, the translations, corrigenda and addenda a later hand adds in
 brackets with a label (spec §4.9), are a series of lettered notes in the study
@@ -469,6 +483,7 @@ src/scriptor/
     enrichments.py      # found, lettered, short ones kept in the text
     colophon.py         # what a setting says about itself, in German or English
     template.typ        # the Typst template of the PDF settings
+    fonts/              # the faces it sets in, with their licences (OFL)
     epub.py             # EPUB 3
     docx.py             # Word
 skills/pdf-text-reflow/ # the reflow rules as a Claude skill

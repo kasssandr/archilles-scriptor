@@ -28,7 +28,7 @@ scriptor = "scriptor.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"scriptor.typeset" = ["*.typ"]
+"scriptor.typeset" = ["*.typ", "fonts/*.ttf", "fonts/*.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

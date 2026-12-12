@@ -1019,6 +1019,9 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
             # What the text carries, whatever the setting does with it.
             "enrichments": _count_enrichments(doc, labels, enrichments),
             "short_title": running_head(title),
+            # An essay is a text of one chapter at most: it is set plain by
+            # default, a book ornamented (typeset.DESIGNS).
+            "essay": sum(b["t"] == "heading" and b["depth"] == 1 for b in blocks) <= 1,
             # The left-hand head: the volume's title, or for an essay -- a text
             # of one chapter at most -- its author, as journals set it.
             "verso": (running_head(author) if author and sum(

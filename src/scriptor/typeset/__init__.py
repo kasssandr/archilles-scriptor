@@ -84,6 +84,39 @@ ALIASES = {"reference": "page_for_page", "synopse": "parallel"}
 # The forms of a parallel-text page that needs more room than the original's.
 OVERRUNS = ("extended", "extra")
 FONTS = ["Libertinus Serif", "New Computer Modern"]
+FONT_DIR = Path(__file__).with_name("fonts")
+
+# The design of a setting: ``ornamented`` as a book is set, with centred
+# heads in spaced small capitals, the opening words of a chapter in small
+# capitals and a vignette at the end; ``plain`` as a journal sets an essay,
+# with heads flush left in semibold and nothing added. Without a choice an
+# essay (a text of one chapter at most) is set plain and a book ornamented.
+DESIGNS = ("ornamented", "plain")
+
+# The typefaces, each with polytonic Greek and Cyrillic of its own and Hebrew
+# from Noto Serif Hebrew; all under the SIL Open Font License, carried in
+# ``fonts/`` but Libertinus, which Typst brings. ``scale`` evens out their
+# sizes on the body: EB Garamond is small on it, Noto Serif large.
+FONT_SETS: dict[str, dict] = {
+    "garamond": {"name": "EB Garamond", "fonts": ["EB Garamond", "Noto Serif Hebrew", *FONTS], "scale": 1.05},
+    "libertinus": {"name": "Libertinus Serif", "fonts": [*FONTS[:1], "Noto Serif Hebrew", *FONTS[1:]], "scale": 1.0},
+    "noto": {"name": "Noto Serif", "fonts": ["Noto Serif", "Noto Serif Hebrew", *FONTS], "scale": 0.9},
+    "gentium": {"name": "Gentium Book Plus", "fonts": ["Gentium Book Plus", "Noto Serif Hebrew", *FONTS], "scale": 1.0},
+}
+DESIGN_FONT = {"ornamented": "garamond", "plain": "noto"}
+
+# The paper of a flowing setting, in millimetres; a setting that keeps the
+# original's pages takes its profile's. The working copies keep a line of
+# some seventy characters and give the rest to a wide outer margin, for notes
+# by hand.
+PAPERS: dict[str, dict] = {
+    "octavo": {},
+    "a5": {"width": 148, "height": 210, "top": 18, "bottom": 22, "inside": 18, "outside": 16},
+    "a4": {"width": 210, "height": 297, "top": 25, "bottom": 30, "inside": 25, "outside": 68,
+           "size": 11.0, "note": 9.0, "folio": 9.0},
+    "letter": {"width": 215.9, "height": 279.4, "top": 22, "bottom": 28, "inside": 25, "outside": 72,
+               "size": 11.0, "note": 9.0, "folio": 9.0},
+}
 # The share of the original's pages that may run over (and be split a/b) once the
 # size is chosen. The size is lowered for the whole volume, a quarter point at
 # a time, until no more than this share runs over -- or the profile's floor is
@@ -109,6 +142,9 @@ class Report:
     note_form: dict | None = None        # {"original": …, "set": …} (notestyle.resolve_form)
     overrun: str = ""                    # the parallel text's form: extended or extra (OVERRUNS)
     lettered: int = 0                    # enrichments set as lettered notes
+    design: str = ""                     # ornamented or plain (DESIGNS)
+    font: str = ""                       # the typeface's name
+    paper: str = ""                      # a flowing setting's paper (PAPERS)
 
     @property
     def overflow_share(self) -> float:
@@ -121,10 +157,11 @@ class Report:
         missing = ([f"Images not found, left out: {', '.join(self.missing_images)}"]
                    if self.missing_images else []) + report(self.note_style) + report_form(
             self.note_form) + (
-            [f"Enrichments as lettered notes: {self.lettered}"] if self.lettered else [])
+            [f"Enrichments as lettered notes: {self.lettered}"] if self.lettered else []) + (
+            [f"Design: {self.design}, {self.font}"] if self.design else [])
         if self.flow:
             return "\n".join([f"Written: {self.pdf}",
-                              f"Profile: {self.profile}, flowing, type {self.size:g} pt",
+                              f"Profile: {self.profile}, flowing on {self.paper or 'octavo'}, type {self.size:g} pt",
                               f"PDF pages: {self.pages}"] + missing)
         lines = [
             f"Written: {self.pdf}",
@@ -205,7 +242,7 @@ def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], i
             blocks.append(b)
         model = dict(model, blocks=blocks)
         (tmp / "doc.json").write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
-        compiler = typst.Compiler(str(tmp / "main.typ"), root=str(tmp))
+        compiler = typst.Compiler(str(tmp / "main.typ"), root=str(tmp), font_paths=[str(FONT_DIR)])
         pdf = compiler.compile()
         marks = json.loads(compiler.query("<pmark>", field="value"))
         if model["meta"].get("flow"):
@@ -367,7 +404,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             pagination: str | Path | None = None,
             original: str | Path | None = None, note_style: str = "auto",
             enrichments: str = "notes", running_heads: bool = True,
-            note_form: str = "auto", overrun: str = "extended") -> Report:
+            note_form: str = "auto", overrun: str = "extended",
+            design: str | None = None, font: str | None = None, paper: str = "octavo") -> Report:
     """Set ``master`` as a PDF at ``out``.
 
     Without ``size`` the type size is fitted to the volume (``FIT_SHARE``);
@@ -391,6 +429,11 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     volume's title and the chapter at the head of the page, where the profile
     has room for them. ``overrun`` is the parallel text's form where a page needs
     more room than the original's (``OVERRUNS``).
+
+    ``design`` is ``ornamented`` or ``plain`` (``DESIGNS``), by default the
+    one that fits the text: plain for an essay, ornamented for a book.
+    ``font`` is one of ``FONT_SETS``, by default the design's. ``paper`` is
+    the page of a flowing setting (``PAPERS``).
     """
     import pypdf
 
@@ -405,11 +448,30 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
         raise ValueError(f"unknown overrun {overrun!r} (known: {', '.join(OVERRUNS)})")
     if overrun != "extended" and (profile != "parallel" or flow):
         raise ValueError("an extra page goes along only with the parallel profile, not flowing")
+    if design is not None and design not in DESIGNS:
+        raise ValueError(f"unknown design {design!r} (known: {', '.join(DESIGNS)})")
+    if font is not None and font not in FONT_SETS:
+        raise ValueError(f"unknown font {font!r} (known: {', '.join(FONT_SETS)})")
+    if paper not in PAPERS:
+        raise ValueError(f"unknown paper {paper!r} (known: {', '.join(PAPERS)})")
+    if paper != "octavo" and not flow:
+        raise ValueError("a paper is chosen only for a flowing setting; the others keep the original's pages")
     master, out = Path(master), Path(out)
     pairs = _page_pairs(master, pagination)
     model = document_model(master, flow=flow, note_style=note_style, lang=lang, enrichments=enrichments,
                            note_form=note_form)
-    prof = dict(PROFILES[profile], fonts=FONTS, title_page=title_page, marks=marks)
+    design = design or ("plain" if model["meta"].get("essay") else "ornamented")
+    font = font or DESIGN_FONT[design]
+    face = FONT_SETS[font]
+    prof = dict(PROFILES[profile], title_page=title_page, marks=marks)
+    if flow:
+        prof.update(PAPERS[paper])
+    # The sizes of the profile are those of Libertinus; another face is set
+    # so that its body looks as large.
+    for key in ("size", "min_size", "note"):
+        prof[key] = round(prof[key] * face["scale"], 2)
+    prof.update(fonts=face["fonts"], design=design)
+    model["meta"]["design"], model["meta"]["font"] = design, face["name"]
     prof["running_heads"] = running_heads and prof.get("running_heads", False)
     extra = prof.pop("extra", None)
     # The parallel text's page has the size of the original's, in both forms:
@@ -514,7 +576,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
                   note_style=model["meta"].get("note_style"),
                   note_form=model["meta"].get("note_form"),
                   lettered=model["meta"].get("lettered", 0),
-                  overrun=overrun if profile == "parallel" else "")
+                  overrun=overrun if profile == "parallel" else "",
+                  design=design, font=face["name"], paper=paper if flow else "")
 
 
 def main(src: Path, out: Path | None, profile: str, size: float | None,
@@ -522,7 +585,8 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
          check: bool = False, pagination: Path | None = None,
          original: Path | None = None, note_style: str = "auto", enrichments: str = "notes",
          running_heads: bool = True, note_form: str = "auto",
-         overrun: str = "extended") -> int:
+         overrun: str = "extended", design: str | None = None, font: str | None = None,
+         paper: str = "octavo") -> int:
     try:
         import pypdf  # noqa: F401
         import typst  # noqa: F401
@@ -536,7 +600,7 @@ def main(src: Path, out: Path | None, profile: str, size: float | None,
     report = typeset(src, out, profile, size=size, title_page=title_page, lang=lang, flow=flow,
                      marks=marks, pagination=pagination, original=original,
                      note_style=note_style, enrichments=enrichments, running_heads=running_heads,
-                     note_form=note_form, overrun=overrun)
+                     note_form=note_form, overrun=overrun, design=design, font=font, paper=paper)
     print(report.text())
     if check:
         from scriptor.typeset.acceptance import accept
