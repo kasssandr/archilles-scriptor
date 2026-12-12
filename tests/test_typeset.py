@@ -705,3 +705,26 @@ def test_the_profiles_old_names_are_still_understood(tmp_path):
     from scriptor.typeset import ALIASES, PROFILES
     assert ALIASES == {"reference": "page_for_page", "synopse": "parallel"}
     assert all(new in PROFILES for new in ALIASES.values())
+
+
+def test_a_page_mark_right_before_the_main_region_opens_its_first_page(tmp_path):
+    # "[p. 173]" set by hand above "[region: main]" says what it says below it:
+    # the page is the text's first, not a page of the front matter.
+    body = ("[region: front-matter]\n\nCover sheet of the journal.\n\n[p. 173]\n\n"
+            "[region: main]\n\n# Title\n\nText.\n\n[p. 174]\n\nMore.\n")
+    m = document_model(_master(tmp_path, body))
+    assert ("page", "173") in _kinds(m) and not any(p.get("label") == "173" for p in m.get("front", []))
+
+
+def test_the_parallel_text_leaves_no_page_blank_for_recto_or_verso(tmp_path):
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    body = ("[region: front-matter]\n\nCover sheet of the journal.\n\n[region: main]\n\n"
+            "[p. 1]\n\n# Title\n\nText.\n\n[p. 2]\n\nMore.\n")
+    master = _master(tmp_path, body, labels=["1", "2"])
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "parallel")
+    reader = pypdf.PdfReader(str(out))
+    assert all(p.extract_text().strip() for p in reader.pages)

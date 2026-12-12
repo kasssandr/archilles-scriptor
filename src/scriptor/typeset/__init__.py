@@ -69,7 +69,7 @@ PROFILES: dict[str, dict] = {
     # Half a tablet held sideways, beside the original; the height follows
     # the page's text, so the size need not be fitted.
     "parallel": {
-        "per_page": 1, "width": 120, "height": None, "auto_height": True,
+        "per_page": 1, "width": 120, "height": None, "auto_height": True, "sided": False,
         "top": 10, "bottom": 12, "inside": 10, "outside": 10,
         "size": 11.5, "min_size": 11.5, "note": 9.5, "folio": 8.5,
         "leading": 0.62, "indent": 1.2,
@@ -279,7 +279,8 @@ def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
     Which page of the original carries which label: the pagination sidecar's
     ``[label, pos]`` where there is one, else the original's page labels. A
     page without a partner -- the title, the contents -- gets a blank page
-    on its left.
+    on its left, unless an unpaired page of the original in front of the
+    text is left for it.
     """
     import pypdf
     from pypdf.generic import NameObject
@@ -294,9 +295,21 @@ def _with_original(writer, keys: list[tuple[str, int]], pairs: list[list],
     for label, idx in listed:
         seen[label] = seen.get(label, 0) + 1
         where[(label, seen[label])] = idx
+    idxs = [where.get(k) for k in keys]
+    used = {x for x in idxs if x is not None}
+    if used:
+        # The original's pages in front of the first one paired -- the cover
+        # sheet of a journal article, an unnumbered title -- stand beside the
+        # setting's unpaired pages in front of it, from the back: the cover
+        # sheet beside its imprint, so that the original is there whole.
+        lead = next(i for i, x in enumerate(idxs) if x is not None)
+        spare = [j for j in range(min(used)) if j not in used]
+        empty = [i for i in range(lead) if idxs[i] is None]
+        for i, j in zip(reversed(empty), reversed(spare)):
+            idxs[i] = j
     # From the back, so that every index in front stays where it was.
     for i in reversed(range(len(keys))):
-        idx = where.get(keys[i])
+        idx = idxs[i]
         if idx is not None and 0 <= idx < len(reader.pages):
             writer.insert_page(reader.pages[idx], i)
             page = writer.pages[i]
