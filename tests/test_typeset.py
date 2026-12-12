@@ -859,3 +859,34 @@ def test_the_parallel_text_begins_its_paragraphs_level_with_the_original(tmp_pat
     # And within the original's type area, not the full width of the page.
     left = min(b[0] for b in page.get_text("blocks") if "Absatz" in b[4]) / page.rect.width
     assert left == pytest.approx(f.left, abs=0.03)
+
+
+def test_the_part_of_a_paragraph_that_ends_a_page_is_marked_and_can_carry_its_last_line_over():
+    from scriptor.typeset import _carry_over, _page_ends
+
+    text = lambda s: [{"t": "text", "s": s}]
+    model = {"blocks": [{"t": "para", "runs": text("Ein langer Satz, der hier endet, in der")},
+                        {"t": "page", "label": "2"},
+                        {"t": "para", "cont": True, "runs": text("Geschichte weitergeht.")}]}
+    _page_ends(model)
+    assert model["blocks"][0]["ends"] == 0
+    # Its last line holds "in der", a tenth of a line of a two-line part.
+    moved = _carry_over(model, {0: (0.17, 2)})
+    assert moved["blocks"][0]["runs"][-1]["s"] == "Ein langer Satz, der hier endet,"
+    assert "".join(r["s"] for r in moved["blocks"][2]["runs"]) == "in der Geschichte weitergeht."
+
+
+def test_a_lone_word_at_the_foot_of_a_page_does_not_stay_alone(tmp_path):
+    pytest.importorskip("typst")
+    pymupdf = pytest.importorskip("pymupdf")
+    from scriptor.typeset import typeset
+
+    words = "Wort " * 300
+    master = _master(tmp_path, f"[p. 1]\n\n{words}das [p. 2] geht weiter.\n", labels=["1", "2"])
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "page_for_page", title_page=False, size=10)
+    page = pymupdf.open(str(out))[0]
+    lines = [l for b in page.get_text("dict")["blocks"] for l in b.get("lines", [])
+             if "".join(s["text"] for s in l["spans"]).strip() and l["spans"][0]["size"] > 9]
+    last = max(lines, key=lambda l: l["bbox"][1])
+    assert "".join(s["text"] for s in last["spans"]).strip() != "das"

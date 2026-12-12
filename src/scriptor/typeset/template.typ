@@ -411,21 +411,36 @@
               else { runs(b.runs) })
       if started and b.depth <= 2 { opens = true }
     } else if b.t == "para" {
-      if b.at("entry", default: false) {
-        // An entry of a bibliography, an index, a list of abbreviations:
-        // its first line out at the left, the rest hanging.
-        par(first-line-indent: 0pt, hanging-indent: 1.5em, runs(b.runs))
-      } else if b.at("cont", default: false) {
-        par(first-line-indent: 0pt, runs(b.runs))
-      } else if opens {
-        par(first-line-indent: 0pt, opening(b.runs))
-        opens = false
-      } else if rise != none and prev == "para" {
-        // The block that brings it level stands between it and the paragraph
-        // before: the indent a paragraph after a paragraph has, all the same.
-        par(first-line-indent: (amount: prof.indent * 1em, all: true), runs(b.runs))
+      let entry = b.at("entry", default: false)
+      let cont = b.at("cont", default: false)
+      let first = not entry and not cont and opens
+      if first { opens = false }
+      let body = if first { opening(b.runs) } else { runs(b.runs) }
+      // An entry of a bibliography, an index, a list of abbreviations: its
+      // first line out at the left, the rest hanging. After the block that
+      // brings a paragraph level, the indent a paragraph after a paragraph
+      // has, all the same.
+      let indent = if entry or cont or first { 0pt }
+        else if rise != none and prev == "para" { (amount: prof.indent * 1em, all: true) }
+        else { prof.indent * 1em }
+      let hang = if entry { 1.5em } else { 0pt }
+      if "ends" in b {
+        // The part of a paragraph that ends a page, its sentence going on
+        // over the leaf. Where its last line stops is told to the setting
+        // (typeset: <pend>): nearly full, or holding a word or so alone, it
+        // is filled out to the right edge, the spaces giving a little.
+        let edge = context {
+          let p = here().page()
+          let l = if frame != none { frame.l } else if sided and left-page(p) { prof.outside } else { prof.inside }
+          let r = if frame != none { frame.r } else if sided and left-page(p) { prof.inside } else { prof.outside }
+          [#metadata((id: b.ends, fill: (here().position().x / 1mm - l) / (prof.width - l - r),
+                      page: p, y: here().position().y / 1pt)) <pend>]
+        }
+        let start = context [#metadata((id: b.ends, page: here().page(), y: here().position().y / 1pt)) <pstart>]
+        let tail = if b.at("fill", default: false) { linebreak(justify: true) } else { none }
+        par(first-line-indent: indent, hanging-indent: hang, start + body + edge + tail)
       } else {
-        par(runs(b.runs))
+        par(first-line-indent: indent, hanging-indent: hang, body)
       }
     } else if b.t == "endnote" {
       let n = doc.notes.at(str(b.id))

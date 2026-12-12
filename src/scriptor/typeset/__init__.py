@@ -219,12 +219,14 @@ def _padded(model: dict, prof: dict, marks: list[dict], heights: list[float],
     return dict(model, blocks=blocks), dict(prof, last_pad=round(last, 2))
 
 
-# How far a page of a parallel text may widen where its translation does not
-# fit the original's type area: in so many steps out to the profile's margins.
+# A page of a parallel text whose translation does not fit the original's
+# type area first closes up its paragraphs (no more level with the
+# original's), then widens in so many steps out to the profile's margin, then
+# begins its text higher, by a third of the way to the top each time; only
+# then does it run on.
 WIDEN_STEPS = 3
-# Then, so many steps more, it lets go of the original's heights: its text
-# begins higher, by a third of the way up each time, before it runs on.
 LOOSE_STEPS = 3
+_LEVELS = 1 + WIDEN_STEPS + LOOSE_STEPS
 # Starting blocks: those a reader sees begin, and so can begin level with
 # the original's.
 _STARTS = ("para", "quote", "heading", "item", "attribution", "table")
@@ -320,17 +322,17 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
 
     The type area keeps the original's measure but stands at the inner edge,
     by the original: the eye's way across is short, and the outer margin
-    takes notes. A page in ``widen`` stands so many steps (``WIDEN_STEPS``)
-    nearer the outer margin; steps beyond those take its text up towards the
-    page's top (``LOOSE_STEPS``), its paragraphs with it. ``lift`` raises a
+    takes notes. A page in ``widen`` is so many steps along: closed up, then
+    nearer the outer margin (``WIDEN_STEPS``), then its text higher up the
+    page (``LOOSE_STEPS``). ``lift`` raises a
     page's foot by so many millimetres, so that its notes begin level with
     the original's."""
     lift = lift or {}
     blocks = []
     shift: dict[str, float] = {}
     for label, p in pages.items():
-        k = widen.get(label, 0) - WIDEN_STEPS
-        if k > 0:
+        if widen.get(label, 0) > 0:
+            k = min(max(widen[label] - 1 - WIDEN_STEPS, 0), LOOSE_STEPS)
             shift[label] = (max(prof["top"], p["frame"].top * height) - prof["top"]) * k / LOOSE_STEPS
     for i, b in enumerate(model["blocks"]):
         if b["t"] == "page" and b["label"] in pages:
@@ -338,7 +340,7 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
             measure = (f.right - f.left) * width
             left = max(prof["inside"], min(f.left, 1 - f.right) * width)
             right = max(prof["outside"], width - left - measure)
-            k = min(widen.get(b["label"], 0), WIDEN_STEPS) / WIDEN_STEPS
+            k = min(max(widen.get(b["label"], 0) - 1, 0), WIDEN_STEPS) / WIDEN_STEPS
             top = max(prof["top"], f.top * height) - shift.get(b["label"], 0.0)
             b = dict(b, frame={"l": round(left, 2),
                                "r": round(right - (right - prof["outside"]) * k, 2),
@@ -346,11 +348,58 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
                                "b": round(prof["bottom"] + lift.get(b["label"], 0.0), 2)})
         else:
             for label, p in pages.items():
-                if i in p["starts"]:
-                    b = dict(b, y=round(p["starts"][i] * height - shift.get(label, 0.0), 2))
+                if i in p["starts"] and label not in shift:
+                    b = dict(b, y=round(p["starts"][i] * height, 2))
                     break
         blocks.append(b)
     return dict(model, blocks=blocks)
+
+
+def _page_ends(model: dict) -> None:
+    """Mark the part of a paragraph that ends a page, its sentence going on
+    on the next: a setter fills its last line out to the right edge rather
+    than leave it short (``ends``)."""
+    blocks = model["blocks"]
+    for i in range(len(blocks) - 2):
+        a, p, c = blocks[i], blocks[i + 1], blocks[i + 2]
+        if a["t"] == "para" and p["t"] == "page" and c["t"] == "para" and c.get("cont"):
+            a["ends"] = i
+
+
+def _carry_over(model: dict, ids: dict[int, tuple[float, int]]) -> dict | None:
+    """The model with the words of the last line of each page-ending part in
+    ``ids`` (with how full that line is and how many lines the part has)
+    moved to the part that goes on over the leaf; None if none could be."""
+    blocks = list(model["blocks"])
+    done = False
+    for i, b in enumerate(blocks):
+        if b.get("ends") not in ids or "ends" not in b or i + 2 >= len(blocks):
+            continue
+        runs = list(b["runs"])
+        k = len(runs) - 1
+        while k >= 0 and runs[k].get("t") == "text" and not runs[k]["s"].strip():
+            k -= 1
+        if k < 0 or runs[k].get("t") != "text":
+            continue
+        text = runs[k]["s"].rstrip()
+        fill, lines = ids[b["ends"]]
+        total = sum(len(r.get("s", "")) for r in runs)
+        # So many characters stand on the last line, about.
+        want = fill * total / max(1.0, lines - 1 + fill)
+        cut = text.rfind(" ")
+        while cut > 0 and len(text) - cut - 1 < want - 1:
+            nxt_cut = text.rfind(" ", 0, cut)
+            if nxt_cut <= 0 or len(text) - nxt_cut - 1 > want + 3:
+                break
+            cut = nxt_cut
+        if cut <= 0:
+            continue
+        runs[k] = dict(runs[k], s=text[:cut])
+        nxt = blocks[i + 2]
+        blocks[i] = dict(b, runs=runs[:k + 1], fill=False)
+        blocks[i + 2] = dict(nxt, runs=[{"t": "text", "s": text[cut + 1:] + " "}] + list(nxt["runs"]))
+        done = True
+    return dict(model, blocks=blocks) if done else None
 
 
 def _feet(pdf: bytes, note: float) -> dict[int, tuple[float, float]]:
@@ -383,9 +432,12 @@ def _feet(pdf: bytes, note: float) -> dict[int, tuple[float, float]]:
     return out
 
 
-def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], int]:
+def _compile(model: dict, prof: dict, size: float,
+             ends: list | None = None) -> tuple[bytes, list[dict], int]:
     """One setting of the volume at ``size``: the PDF, the page markers with
-    the physical page each landed on, and the number of pages."""
+    the physical page each landed on, and the number of pages. ``ends``, if
+    given, receives how full the last line of each part of a paragraph that
+    ends a page is."""
     import pypdf
     import typst
 
@@ -409,6 +461,14 @@ def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], i
         compiler = typst.Compiler(str(tmp / "main.typ"), root=str(tmp), font_paths=[str(FONT_DIR)])
         pdf = compiler.compile()
         marks = json.loads(compiler.query("<pmark>", field="value"))
+        if ends is not None:
+            # Where each such part ends, and how many lines it has there.
+            starts = {(m["id"]): m for m in json.loads(compiler.query("<pstart>", field="value"))}
+            for e in json.loads(compiler.query("<pend>", field="value")):
+                a = starts.get(e["id"])
+                pitch = size * 1.25 * (1 + prof["leading"])
+                e["lines"] = 1 + round((e["y"] - a["y"]) / pitch) if a and a["page"] == e["page"] else 1
+                ends.append(e)
         if model["meta"].get("flow"):
             # Where the text begins: the pages before it are front matter.
             starts = json.loads(compiler.query("<bodystart>", field="value"))
@@ -652,6 +712,8 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             prof.update(auto_height=False, height=height)
         else:
             least = height * 72 / 25.4
+    if not flow:
+        _page_ends(model)
     if lang:
         model["meta"]["lang"] = lang
     model["citation"] = colophon.citation(model["meta"].get("original"), model["meta"].get("lang"))
@@ -681,7 +743,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             return aligned, (s, pdf, pmarks, total, labels, over)
 
         aligned, chosen = attempt()
-        most = WIDEN_STEPS + LOOSE_STEPS
+        most = _LEVELS
         for _ in range(most):
             grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) < most]
             if not grow:
@@ -758,6 +820,35 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
             if not prof.get("parity"):
                 break
     s, pdf, pmarks, total, labels, overflow = chosen or setting
+    if not flow and any("ends" in b for b in model["blocks"]):
+        # A part of a paragraph that ends a page, its last line nearly full
+        # or holding a word or so alone, is filled out to the right edge.
+        found: list[dict] = []
+        _compile(model, prof, s, found)
+        # Nearly full: filled out. A word alone under a long paragraph: the
+        # spaces above take it up. Under a short one, it goes over the leaf.
+        first = found
+        fill = {e["id"] for e in found if e["fill"] > 0.8 or (e["fill"] < 0.15 and e["lines"] >= 6)}
+        alone = {e["id"] for e in found if e["fill"] < 0.15 and e["lines"] < 6}
+        sizes = {e["id"]: (e["fill"], e["lines"]) for e in found}
+        if fill:
+            filled = dict(model, blocks=[dict(b, fill=True) if b.get("ends") in fill and "ends" in b
+                                         else b for b in model["blocks"]])
+            found = []
+            again = _compile(filled, prof, s, found)
+            if again[2] <= total and _labels(again[1], again[2], prof["per_page"])[1] == overflow:
+                model, (pdf, pmarks, total) = filled, again
+                # A word the spaces could not take up goes over the leaf
+                # with the rest of its sentence.
+                alone |= {e["id"] for e in found if e["fill"] < 0.15}
+                sizes.update({e["id"]: (e["fill"], e["lines"]) for e in found if e["id"] not in sizes or e["fill"] < 0.15})
+            else:
+                alone |= fill & {e["id"] for e in first if e["fill"] < 0.15}
+        moved = _carry_over(model, {i: sizes[i] for i in alone if i in sizes})
+        if moved is not None:
+            again = _compile(moved, prof, s)
+            if again[2] <= total and _labels(again[1], again[2], prof["per_page"])[1] == overflow:
+                model, (pdf, pmarks, total) = moved, again
     if least is not None and pmarks:
         pdf, pmarks, total = _compile(*_padded(model, prof, pmarks, _heights(pdf), least), s)
 
