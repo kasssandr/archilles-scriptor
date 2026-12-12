@@ -219,6 +219,111 @@ def _padded(model: dict, prof: dict, marks: list[dict], heights: list[float],
     return dict(model, blocks=blocks), dict(prof, last_pad=round(last, 2))
 
 
+# How far a page of a parallel text may widen where its translation does not
+# fit the original's type area: in so many steps out to the profile's margins.
+WIDEN_STEPS = 3
+# Starting blocks: those a reader sees begin, and so can begin level with
+# the original's.
+_STARTS = ("para", "quote", "heading", "item", "attribution", "table")
+
+
+def _block_chars(b: dict) -> int:
+    return sum(len(r.get("s", "")) for r in b.get("runs", [])) or 1
+
+
+def _match(est: list[float], cands: list[float], skip: float = 0.08) -> list[float | None]:
+    """Each estimated height its candidate, in order: the paragraphs of the
+    translation matched to the beginnings found on the original's page, so
+    that the sum of the distances is least. A paragraph may go without one
+    (at the cost ``skip``), a beginning without its paragraph."""
+    n, m = len(est), len(cands)
+    inf = float("inf")
+    cost = [[inf] * (m + 1) for _ in range(n + 1)]
+    back = [[None] * (m + 1) for _ in range(n + 1)]
+    for j in range(m + 1):
+        cost[0][j] = 0.0
+    for i in range(1, n + 1):
+        for j in range(m + 1):
+            best, how = cost[i - 1][j] + skip, "skip"
+            if j and cost[i][j - 1] < best:
+                best, how = cost[i][j - 1], "unused"
+            if j and cost[i - 1][j - 1] + abs(est[i - 1] - cands[j - 1]) < best:
+                best, how = cost[i - 1][j - 1] + abs(est[i - 1] - cands[j - 1]), "match"
+            cost[i][j], back[i][j] = best, how
+    out: list[float | None] = [None] * n
+    i, j = n, m
+    while i > 0:
+        how = back[i][j]
+        if how == "match":
+            out[i - 1] = cands[j - 1]
+            i, j = i - 1, j - 1
+        elif how == "unused":
+            j -= 1
+        else:
+            i -= 1
+    return out
+
+
+def _frames(model: dict, pairs: list[list], original: Path) -> dict[str, dict]:
+    """For every page of the original, as its label: its type area and where
+    its paragraphs begin (``frame.read``), and the translation's paragraphs on
+    it matched to those beginnings, as block indices with their heights."""
+    from scriptor.typeset import frame
+
+    where = {str(label): int(pos) for label, pos in pairs}
+    pages: dict[str, dict] = {}
+    label, blocks = None, []
+    groups: list[tuple[str | None, list[int]]] = []
+    for i, b in enumerate(model["blocks"]):
+        if b["t"] == "page":
+            groups.append((label, blocks))
+            label, blocks = b["label"], []
+        elif b["t"] in _STARTS and not b.get("cont"):
+            blocks.append(i)
+    groups.append((label, blocks))
+    for label, idx in groups:
+        if label is None or label in pages or label not in where:
+            continue
+        f = frame.read(original, where[label])
+        if f is None:
+            continue
+        chars = [_block_chars(model["blocks"][i]) for i in idx]
+        total = sum(chars) or 1
+        span = (f.starts[-1] - f.top) * (1 + 1 / max(1, len(f.starts))) if f.starts else 0.0
+        est, run = [], 0
+        for c in chars:
+            est.append(f.top + span * run / total)
+            run += c
+        heights = _match(est, f.starts)
+        pages[label] = {"frame": f, "starts": {i: y for i, y in zip(idx, heights) if y is not None}}
+    return pages
+
+
+def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, height: float,
+             widen: dict[str, int]) -> dict:
+    """The model with every page of the original given its type area, in
+    millimetres from the edges of a page ``width`` by ``height``, and every
+    paragraph found on it the height it begins at. A page in ``widen`` stands
+    so many steps (``WIDEN_STEPS``) nearer the profile's margins."""
+    margin = prof["outside"]
+    blocks = []
+    for i, b in enumerate(model["blocks"]):
+        if b["t"] == "page" and b["label"] in pages:
+            f = pages[b["label"]]["frame"]
+            k = widen.get(b["label"], 0) / WIDEN_STEPS
+            left, right = f.left * width, (1 - f.right) * width
+            b = dict(b, frame={"l": round(max(margin, left - (left - margin) * k), 2),
+                               "r": round(max(margin, right - (right - margin) * k), 2),
+                               "t": round(max(prof["top"], f.top * height), 2)})
+        else:
+            for p in pages.values():
+                if i in p["starts"]:
+                    b = dict(b, y=round(p["starts"][i] * height, 2))
+                    break
+        blocks.append(b)
+    return dict(model, blocks=blocks)
+
+
 def _compile(model: dict, prof: dict, size: float) -> tuple[bytes, list[dict], int]:
     """One setting of the volume at ``size``: the PDF, the page markers with
     the physical page each landed on, and the number of pages."""
@@ -483,7 +588,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     if extra is not None:
         width, height = _page_size(Path(original) if original else None, pairs,
                                    prof["width"], extra["ratio"])
-        prof.update(width=width, min_size=extra["min_size"])
+        prof.update(width=width, min_size=round(extra["min_size"] * face["scale"], 2))
         if overrun == "extra":
             prof.update(auto_height=False, height=height)
         else:
@@ -494,15 +599,52 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     model["provenance"] = colophon.pdf(model, overrun if profile == "parallel" else profile, marks)
 
     tried: list[tuple[float, float]] = []
+    chosen = setting = None
+    # A parallel text beside its original's PDF, on pages of the original's
+    # size, stands in the original's type area, its paragraphs level with the original's (``_frames``); at one
+    # size, its pages widening one by one where they do not fit.
+    pages = (_frames(model, pairs, Path(original))
+             if original is not None and extra is not None and not flow else {})
+    if pages:
+        s = size if size is not None else prof["min_size"]
+        widen: dict[str, int] = {}
+
+        def attempt() -> tuple:
+            aligned = _aligned(model, prof, pages, prof["width"], height, widen)
+            pdf, pmarks, total = _compile(aligned, prof, s)
+            labels, over = _labels(pmarks, total, prof["per_page"])
+            if least is not None:
+                heights = _heights(pdf)
+                over = [m["label"] for m in pmarks if heights[m["page"] - 1] > least + 0.5]
+            return aligned, (s, pdf, pmarks, total, labels, over)
+
+        aligned, chosen = attempt()
+        for _ in range(WIDEN_STEPS):
+            grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) < WIDEN_STEPS]
+            if not grow:
+                break
+            for lb in grow:
+                widen[lb] = widen.get(lb, 0) + 1
+            aligned, chosen = attempt()
+        # What does not fit at the widest goes back to the original's type
+        # area, a comfortable line, and runs on.
+        back = [lb for lb in chosen[5] if widen.get(lb, 0) >= WIDEN_STEPS]
+        if back:
+            for lb in back:
+                widen[lb] = 0
+            aligned, chosen = attempt()
+        model = aligned
+        tried.append((s, len(chosen[5]) / len(chosen[2]) if chosen[2] else 0.0))
     candidates = [size] if size is not None else []
-    if size is None and flow:
+    if pages:
+        candidates = []
+    elif size is None and flow:
         candidates.append(prof["size"])
     elif size is None:
         s = prof["size"]
         while s >= prof["min_size"] - 1e-9:
             candidates.append(round(s, 2))
             s -= FIT_STEP
-    chosen = setting = None
     for s in candidates:
         pdf, pmarks, total = _compile(model, prof, s)
         if flow:

@@ -773,3 +773,75 @@ def test_the_colophon_names_the_face():
     assert colophon.pdf(model, "page_for_page").endswith("Gesetzt aus der EB Garamond.")
     model["meta"]["lang"] = "en"
     assert colophon.pdf(model, "page_for_page").endswith("Set in EB Garamond.")
+
+
+# the parallel text level with its original -------------------------------------------
+
+def test_paragraphs_are_matched_to_the_beginnings_in_order():
+    from scriptor.typeset import _match
+
+    assert _match([0.1, 0.4, 0.7], [0.12, 0.45, 0.72]) == [0.12, 0.45, 0.72]
+    # A beginning without its paragraph is passed over; the order holds.
+    assert _match([0.1, 0.7], [0.1, 0.4, 0.68]) == [0.1, 0.68]
+    # A paragraph far from every beginning goes without one.
+    assert _match([0.1, 0.5, 0.9], [0.1, 0.9]) == [0.1, None, 0.9]
+
+
+def _scan(path, pages):
+    """A PDF of printed pages: per page its paragraphs, each a list of lines,
+    the first indented; a running head above."""
+    pymupdf = pytest.importorskip("pymupdf")
+    doc = pymupdf.open()
+    for paras in pages:
+        page = doc.new_page(width=420, height=640)
+        page.insert_text((60, 50), "12          A RUNNING HEAD", fontsize=8)
+        y = 90
+        for lines in paras:
+            for k, line in enumerate(lines):
+                page.insert_text((60 + (14 if k == 0 else 0), y), line, fontsize=10)
+                y += 13
+            y += 2
+    doc.save(str(path))
+
+
+_LINE = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod"
+
+
+def test_the_type_area_and_the_beginnings_of_paragraphs_are_read_from_the_page(tmp_path):
+    from scriptor.typeset import frame
+
+    _scan(tmp_path / "o.pdf", [[[_LINE] * 6, [_LINE] * 9, [_LINE] * 4]])
+    f = frame.read(tmp_path / "o.pdf", 1)
+    assert f is not None
+    # The running head is not text; the type area begins with the first line.
+    assert f.top == pytest.approx(80 / 640, abs=0.02)
+    assert f.left == pytest.approx(60 / 420, abs=0.02)
+    starts = [round(s * 640) for s in f.starts]
+    assert len(starts) == 3
+    for got, want in zip(starts, (80, 80 + 6 * 13 + 2, 80 + 15 * 13 + 4)):
+        assert abs(got - want) < 8
+
+
+def test_the_parallel_text_begins_its_paragraphs_level_with_the_original(tmp_path):
+    pytest.importorskip("typst")
+    pymupdf = pytest.importorskip("pymupdf")
+    from scriptor.typeset import typeset
+
+    original = tmp_path / "original.pdf"
+    _scan(original, [[[_LINE] * 4, [_LINE] * 18, [_LINE] * 3]])
+    body = "[p. 1]\n\nKurz der erste.\n\nDer zweite Absatz, ebenfalls kurz.\n\nDer dritte.\n"
+    master = _master(tmp_path, body, labels=["1"])
+    out = tmp_path / "book.pdf"
+    typeset(master, out, "parallel", title_page=False, overrun="extra", original=original)
+    page = pymupdf.open(str(out))[1]
+    tops = {}
+    for x0, y0, x1, y1, text, *_ in page.get_text("blocks"):
+        for word in ("erste", "zweite", "dritte"):
+            if word in text:
+                tops[word] = y0 / page.rect.height
+    f = __import__("scriptor.typeset.frame", fromlist=["read"]).read(original, 1)
+    for word, start in zip(("erste", "zweite", "dritte"), f.starts):
+        assert abs(tops[word] - start) < 0.025, (word, tops[word], start)
+    # And within the original's type area, not the full width of the page.
+    left = min(b[0] for b in page.get_text("blocks") if "Absatz" in b[4]) / page.rect.width
+    assert left == pytest.approx(f.left, abs=0.03)

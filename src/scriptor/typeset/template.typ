@@ -318,9 +318,40 @@
   let started = false
   // A paragraph that opens a chapter, or the text: opened as one.
   let opens = false
+  // A parallel text's page of the original: its type area in millimetres
+  // from the page's edges (typeset._aligned), where it is known.
+  let frame = none
+  // What stands in the type area: a page's blocks together, so that a
+  // paragraph after a paragraph is indented as it is elsewhere.
+  let framed = ("para", "quote", "heading", "item", "attribution", "table", "endnote", "image", "dedication")
+  let area = none
+  let area-frame = none
+  let prev = none
   for b in doc.blocks {
+    if area != none and not (frame != none and b.t in framed) {
+      pad(left: (area-frame.l - prof.outside) * 1mm, right: (area-frame.r - prof.outside) * 1mm, area)
+      area = none
+    }
+    // A paragraph found on the original's page begins no higher than there:
+    // on the page that stands beside it, not on an extra page after it.
+    let rise = if frame != none and "y" in b {
+      context {
+        let here-page = here().page()
+        let marks = query(<pmark>).filter(m => m.location().page() <= here-page)
+        let y = here().position().y
+        // A block, not bare spacing: Typst settles a block's place across
+        // its layout passes, an empty context's or a v()'s not reliably. It
+        // takes the place of the spacing before the paragraph, and gives it
+        // back below itself.
+        let space = (prof.leading * 1em).to-absolute()
+        let gap = if marks.len() > 0 and marks.last().location().page() == here-page and y + space < b.y * 1mm - 0.5pt {
+          b.y * 1mm - y - space
+        } else { 0pt }
+        block(height: gap, above: 0pt, below: space)
+      }
+    }
     if b.t in ("para", "quote", "item", "table", "endnote", "toc") and not (b.t == "para" and opens) { opens = false }
-    if b.t == "titleimage" {
+    let out = if b.t == "titleimage" {
       // The first page, as the source's; its verso is the next page of the
       // source, with this setting's note at its foot -- or, where more front
       // matter follows or the next page is a recto, a page of the note
@@ -343,6 +374,8 @@
       if b.at("pad", default: 0) > 0 { v(b.pad * 1pt) }
       if not b.at("first", default: false) { next-page() }
       context [#metadata((label: b.label, page: here().page())) <pmark>]
+      frame = b.at("frame", default: none)
+      if frame != none and frame.t > prof.top { v((frame.t - prof.top) * 1mm) }
     } else if b.t == "break" {
       next-page()
     } else if b.t == "dedication" {
@@ -374,6 +407,10 @@
       } else if opens {
         par(first-line-indent: 0pt, opening(b.runs))
         opens = false
+      } else if rise != none and prev == "para" {
+        // The block that brings it level stands between it and the paragraph
+        // before: the indent a paragraph after a paragraph has, all the same.
+        par(first-line-indent: (amount: prof.indent * 1em, all: true), runs(b.runs))
       } else {
         par(runs(b.runs))
       }
@@ -423,7 +460,13 @@
       show figure: set block(breakable: true)
       if b.at("notes", default: false) { align(center, t) } else { figure(alt: summary, t) }
     }
+    // In the original's type area, where the page has one.
+    if frame != none and b.t in framed {
+      if area == none { area = rise + out; area-frame = frame } else { area = area + rise + out }
+    } else { out }
+    if b.t != "page" { prev = b.t }
   }
+  if area != none { pad(left: (area-frame.l - prof.outside) * 1mm, right: (area-frame.r - prof.outside) * 1mm, area) }
   // Ornamented, a flowing text ends with a vignette.
   if ornate and flow { v(2.2em); vignette }
   if prof.at("last_pad", default: 0) > 0 { v(prof.last_pad * 1pt) }
