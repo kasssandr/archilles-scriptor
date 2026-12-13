@@ -72,3 +72,9 @@ def test_the_closing_punctuation_goes_with_the_rejoined_word(tmp_path):
 def test_a_dash_between_blanks_does_not_open_the_page(tmp_path):
     text = _reflow_pages(tmp_path, PAGE_1, PAGE_2.replace("stimmen und zu formen.", "stimmen – und zu formen."))
     assert "zu bestimmen – [p. 2] und zu formen." in text
+
+
+def test_a_line_of_asterisks_is_a_section_break_and_its_form_is_declared(tmp_path):
+    text = _reflow_pages(tmp_path, PAGE_1.replace("mit zu be-", "mit zu bestimmen.\n* * *\nDanach ein neuer Abschnitt, der weiter-"),
+                         PAGE_2)
+    assert "\n\n* * *\n\n" in text and "section_break: asterisks" in text

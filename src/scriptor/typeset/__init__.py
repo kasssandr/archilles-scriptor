@@ -465,6 +465,23 @@ def _split_notes(model: dict, splits: dict[str, int]) -> dict:
 NOTE_LINE = 0.9
 
 
+# The parallel text's type, beside its original: as large as the original's
+# looks, so that one scale reads both. A setting's type takes so much of its
+# line pitch; a scan's page may be larger than the book's, and its type with it.
+PITCH_SHARE = 0.86
+
+
+def _size_of(pages: dict[str, dict], height: float, least: float) -> float:
+    """The size of type, in points, for a parallel text on pages ``height``
+    millimetres high: ``PITCH_SHARE`` of the original's line pitch, the middle
+    value over its pages, by quarter points; never below ``least``."""
+    pitches = sorted(p["frame"].pitch for p in pages.values() if p["frame"].pitch)
+    if not pitches:
+        return least
+    pitch = pitches[len(pitches) // 2] * height * 72 / 25.4
+    return max(least, round(PITCH_SHARE * pitch * 4) / 4)
+
+
 def _notes_at_foot(f, pages: dict[str, dict]) -> bool:
     """Has the original's page notes at its foot: found there, or a block of
     lines higher up smaller than the volume's line of text (``Frame.high``)."""
@@ -912,7 +929,7 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
     pages = (_frames(model, pairs, Path(original))
              if original is not None and extra is not None and not flow else {})
     if pages:
-        s = size if size is not None else prof["min_size"]
+        s = size if size is not None else _size_of(pages, height, prof["min_size"])
         widen: dict[str, int] = {}
 
         lift: dict[str, float] = {}

@@ -41,6 +41,7 @@ class Frame:
     kinds: list[str] = field(default_factory=list)      # "para" or "display", for each start
     notes: float | None = None   # the top of the notes at its foot, where it has notes
     line: float = 0.0            # the height of a line of its text, a fraction of the height
+    pitch: float = 0.0           # from one line of its text to the next, a fraction of the height
     # A block of smaller lines below a wide gap higher up the page than notes
     # are looked for: the rest of a long note from the page before, as a rule
     # -- its top and the height of its lines, fractions of the height. Not
@@ -228,4 +229,6 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
     return Frame(left=left / w, right=right / w, top=body[0]["top"] / h,
                  starts=[s / h for s in starts], kinds=kinds, notes=notes,
                  line=_median([ln["bottom"] - ln["top"] for ln in body]) / h,
+                 pitch=_median([b["top"] - a["top"] for a, b in zip(body, body[1:])
+                                if b["top"] - a["top"] < 2.5 * height]) / h,
                  high=high, high_line=high_line)

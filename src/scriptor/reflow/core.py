@@ -393,6 +393,17 @@ def _assemble_footnotes(
 # A dash between blanks at the head of a page's first line: it goes with the
 # words before it, in front of the page marker.
 _LEAD_DASH = re.compile(r"([–—])(?:\s+|$)")
+# A line of nothing but marks between two sections (spec §4.10), and the form
+# each set of marks is declared as.
+_SECTION_LINE = re.compile(r"^\s*(?:(?:[*✱✳∗][\s.]*){3,}|⁂|(?:[~∼][\s]*){3,}|(?:[·•][\s]*){3,})\s*$")
+
+
+def _section_form(line: str) -> str:
+    s = line.strip()
+    return ("asterism" if s == "⁂" else "tildes" if s[0] in "~∼"
+            else "dots" if s[0] in "·•" else "asterisks")
+
+
 _NOTE_ENDS = re.compile(r"[.!?][\"'“”»«)\]]*$")
 
 
@@ -1300,6 +1311,15 @@ def reconstruct_body(
                 end_paragraph()
                 continue
 
+            # A section break printed as marks on a line of their own: a block
+            # of its own, in the form of Markdown's thematic break.
+            if _SECTION_LINE.match(stripped) and not pending_hyphen:
+                end_paragraph()
+                place_marker_block()
+                cur_chunks.append("* * *")
+                end_paragraph()
+                continue
+
             # A line the typesetter set apart continues nothing: it closes the
             # paragraph still running. Columns end mid-sentence often enough that
             # requiring an empty paragraph would swallow half the headings.
@@ -1614,6 +1634,9 @@ _MD_LITERALS = re.compile(r"[*_]")
 
 
 def escape_md(text: str) -> str:
+    if text == "* * *":
+        # A section break (spec §4.10) is Markdown, not text.
+        return text
     return _MD_LITERALS.sub(lambda m: "\\" + m.group(0), text)
 
 
@@ -2032,7 +2055,10 @@ def render_book(
         body = result[:first_def.start()] if first_def else result
         style = notestyle.describe(notestyle.measure(body, hanging))
         form = notestyle.describe_form(sum((p.note_forms for p in pages), Counter()))
-        result = (render_metadata_block(chunking_strategy, pagination, line, style, form)
+        forms = Counter(_section_form(ln) for p in pages for ln in p.body_lines
+                        if _SECTION_LINE.match(read_mark(ln.rstrip())[0]))
+        breaks = forms.most_common(1)[0][0] if forms else None
+        result = (render_metadata_block(chunking_strategy, pagination, line, style, form, breaks)
                   + "\n\n" + result)
     return result + "\n", audit
 

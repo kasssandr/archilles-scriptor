@@ -47,6 +47,14 @@ HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*$")
 TABLE_LINE_RE = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 TABLE_RULE_RE = re.compile(r"^[ \t]*\|(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*$")
 ITEM_RE = re.compile(r"^([ \t]*)[-*+][ \t]+(.*)$")
+# A section break (spec §4.10): three asterisks or more on a line of their own,
+# Markdown's thematic break; dashes and underscores are read the same way.
+SECTION_RE = re.compile(r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
+# How the original marks it (the field ``section_break``), and what is set for
+# it: a blank line sets nothing but the space -- at the head of a page, where
+# a blank would not show, the asterisks.
+SECTION_MARKS = {"blank": "", "asterisks": "*\u2003*\u2003*", "asterism": "\u2042",
+                 "tildes": "~\u2003~\u2003~", "dots": "\u00b7\u2003\u00b7\u2003\u00b7"}
 QUOTE_RE = re.compile(r"^>[ \t]?(.*)$")
 # Regions whose paragraphs are entries: set with a hanging indent, so that the
 # word an entry is found by (an author, a keyword) stands out at the left.
@@ -326,6 +334,13 @@ def _pull_before_pages(runs: list[dict]) -> None:
         nxt["s"] = nxt["s"][m.end():].lstrip()
 
 
+def _section_form(value: str | None) -> str:
+    """The form of the original's section breaks (``SECTION_MARKS``), its
+    first word; asterisks where it is not given or not known."""
+    word = (value or "").split()[0].lower() if (value or "").split() else ""
+    return word if word in SECTION_MARKS else "asterisks"
+
+
 def _has_text(runs: list[dict]) -> bool:
     return any(r["t"] == "note" or (r["t"] == "text" and r["s"].strip()) for r in runs)
 
@@ -374,6 +389,8 @@ def _block(inline: _Inline, text: str, region: str) -> list[dict]:
             else:
                 run.append(ln)
         return out
+    if len(lines) == 1 and SECTION_RE.match(first):
+        return [{"t": "section"}]
     if len(lines) == 1 and (m := IMAGE_RE.match(first)):
         name = m.group("wiki") or m.group("path").strip("<>")
         return [{"t": "image", "name": unquote(name.strip()), "alt": (m.group("alt") or "").strip()}]
@@ -1067,6 +1084,8 @@ def document_model(master: str | Path, *, flow: bool = False, note_style: str = 
                 **{k: metadata[k] for k in ("translator", "translated_with") if metadata.get(k)},
                 **({"language": metadata["original_language"]} if metadata.get("original_language") else {})},
             "flow": flow,
+            "section_break": _section_form(metadata.get("section_break")),
+            "section_mark": SECTION_MARKS.get(_section_form(metadata.get("section_break"))) or SECTION_MARKS["asterisks"],
             "note_style": {"original": original_style, "set": set_style},
             "note_form": {"original": original_form, "set": set_form},
             "lettered": len(lettered_notes),

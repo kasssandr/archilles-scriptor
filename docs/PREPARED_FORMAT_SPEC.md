@@ -112,6 +112,7 @@ note_style: after (905 after punctuation, 0 before, 72 beside a word)
 | `note_style` | On which side of the punctuation the volume sets its note numbers (§4.3, Placement): `after`, `before` or `german` (both, by what the note concerns), then the count it was measured from. The first word is the value; a consumer that does not know it reads the anchors as they stand. Absent where the volume has too few anchors to tell. |
 | `note_form` | How the volume prints its note numbers: `superscript` (raised, ¹) or `parenthesis` (raised and closed by a bracket, ¹), at the foot "1)"), then the count it was measured from: the share of its notes whose number opens with "1)" at the foot. Like `note_style` it says how the original printed, not how the anchors are written, which is `[^N]` throughout; a setting of the document may print the original's form. Absent where the volume has too few notes, or mixes the forms. |
 | `enrichments` | The labels of the corrigenda and addenda the document adds to the text (§4.9), separated by semicolons: `enrichments: Engl. Ausg.; 1912; Nachtrag`. A label stands for every one that begins with it. Absent where the document adds none, or only translations, whose labels are known. |
+| `section_break` | How the volume marks a break between sections within a chapter (§4.10): `blank` (a blank line), `asterisks` (* * *), `asterism` (⁂), `tildes` (~ ~ ~) or `dots` (· · ·). The first word is the value. Absent where the volume has none, or where the form is not known; a consumer then sets asterisks. |
 | `structure` | How the producer read the volume's division: how many depths, which depth carries the chapters, how many headings and where they came from. Free text, meant to be read; the machine-readable form is the sidecar of §6.5. |
 
 `pagination` exists because a marker cannot carry its own provenance. `[p. 47]`
@@ -492,6 +493,32 @@ is a *study edition*; a setting of it MAY leave them out, which gives the
 in the text (`scriptor typeset` and `scriptor epub`, `--enrichments`). A
 setting that leaves them out says so, and says that a corrected reading then
 stands in the text unmarked.
+
+### 4.10 Section breaks
+
+A break between two sections of a chapter that have no heading of their own
+-- in print a blank line, or a mark between blank lines (asterisks, an
+asterism, tildes, dots) -- stands as a line of its own between the two
+paragraphs, in the form of Markdown's thematic break:
+
+```
+… and so the matter rested.
+
+* * *
+
+Three years later …
+```
+
+Three asterisks or more, with or without blanks between them; three dashes or
+underscores are read the same way. How the original printed the break is
+declared once for the volume, in the field `section_break` (§4.1), because a
+volume keeps to one form. A setting of the document sets that form; where it
+sets a blank line and the break falls at the head of a page, where a blank
+would not show, it sets the asterisks. The paragraph after a break opens
+without an indent.
+
+The line is not text: a consumer that indexes or translates text skips it,
+and a translation keeps it as it stands.
 
 ## 5. Confidence flags (proof only)
 

@@ -1047,7 +1047,8 @@ def render_metadata_block(chunking_strategy: str = "basic",
                           pagination: str | None = None,
                           structure: str | None = None,
                           note_style: str | None = None,
-                          note_form: str | None = None) -> str:
+                          note_form: str | None = None,
+                          section_break: str | None = None) -> str:
     """The YAML metadata block of §4.1, as its own block.
 
     Declaration only: it says which conventions the file follows and how a
@@ -1070,6 +1071,7 @@ def render_metadata_block(chunking_strategy: str = "basic",
     punctuation, with the count it was measured from (``scriptor.notestyle``).
     A translation keeps the block, so a setting of it knows the original's.
     ``note_form`` names how it prints them, raised or raised with a bracket.
+    ``section_break`` names how it marks a break between sections (§4.10).
     """
     lines = [
         "---",
@@ -1084,6 +1086,8 @@ def render_metadata_block(chunking_strategy: str = "basic",
         lines.append(f"note_style: {note_style}")
     if note_form is not None:
         lines.append(f"note_form: {note_form}")
+    if section_break is not None:
+        lines.append(f"section_break: {section_break}")
     lines.append("---")
     return "\n".join(lines)
 

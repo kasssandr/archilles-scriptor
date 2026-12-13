@@ -974,3 +974,36 @@ def test_the_rest_of_a_long_note_goes_on_at_the_foot_of_the_next_page(tmp_path):
     assert _note_words(cut["notes"]["1"]["runs"]) == 30
     cont = cut["blocks"][found["1"][1]]["runs"][0]
     assert cont["t"] == "notecont" and _text(cont["runs"]) == " ".join(f"w{i}" for i in range(30, 40))
+
+
+def test_a_section_break_is_a_block_and_its_form_comes_from_the_metadata(tmp_path):
+    m = document_model(_master(tmp_path, "[p. 1]\n\nEins.\n\n* * *\n\nZwei.\n",
+                               extra="section_break: blank\n"))
+    assert _kinds(m) == [("page", "1"), ("para", None), ("section", None), ("para", None)]
+    assert m["meta"]["section_break"] == "blank" and m["meta"]["section_mark"]
+    plain = document_model(_master(tmp_path, "[p. 1]\n\nEins.\n\n***\n\nZwei.\n"))
+    assert plain["meta"]["section_break"] == "asterisks"
+
+
+def test_a_section_break_is_set(tmp_path):
+    pytest.importorskip("typst")
+    pytest.importorskip("pypdf")
+    from scriptor.typeset import typeset
+
+    master = _master(tmp_path, "[p. 1]\n\nEins.\n\n* * *\n\nZwei.\n", extra="section_break: tildes\n")
+    report = typeset(master, tmp_path / "out.pdf", size=10.5)
+    import pypdf
+    text = "".join(p.extract_text() for p in pypdf.PdfReader(str(report.pdf)).pages)
+    assert "~" in text and "Zwei" in text
+
+
+def test_the_parallel_text_takes_the_size_the_original_s_type_looks(tmp_path):
+    from scriptor.typeset import _size_of
+    from scriptor.typeset.frame import Frame
+
+    # A line pitch of 12.24 pt on a book's page, 15.83 pt on a scan's A4 page.
+    book = {"1": {"frame": Frame(0.1, 0.9, 0.1, pitch=12.24 / 581)}}
+    scan = {"1": {"frame": Frame(0.1, 0.9, 0.1, pitch=15.83 / 842)}}
+    assert _size_of(book, 581 * 25.4 / 72, 10.0) == 10.5
+    assert _size_of(scan, 842 * 25.4 / 72, 10.0) == 13.5
+    assert _size_of({}, 200, 10.5) == 10.5
