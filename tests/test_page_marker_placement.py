@@ -51,3 +51,24 @@ def test_the_paragraph_really_spans_the_page_break(tmp_path):
 def test_marker_follows_the_rejoined_word_not_the_whole_line(tmp_path):
     text = _reflow(tmp_path)
     assert "zu bestimmen [p. 2] und zu formen." in text
+
+
+def _reflow_pages(tmp_path, page_1, page_2):
+    pages = tmp_path / "pages"
+    pages.mkdir()
+    (pages / "00000001.txt").write_text(page_1, encoding="utf-8")
+    (pages / "00000002.txt").write_text(page_2, encoding="utf-8")
+    out = tmp_path / "book.md"
+    reflow_main(str(pages), str(out), "md")
+    return out.read_text(encoding="utf-8")
+
+
+def test_the_closing_punctuation_goes_with_the_rejoined_word(tmp_path):
+    text = _reflow_pages(tmp_path, PAGE_1.replace("mit zu be-", "mit zu be-"),
+                         PAGE_2.replace("stimmen und zu formen.", "stimmen. Und zu formen."))
+    assert "zu bestimmen. [p. 2] Und zu formen." in text
+
+
+def test_a_dash_between_blanks_does_not_open_the_page(tmp_path):
+    text = _reflow_pages(tmp_path, PAGE_1, PAGE_2.replace("stimmen und zu formen.", "stimmen – und zu formen."))
+    assert "zu bestimmen – [p. 2] und zu formen." in text

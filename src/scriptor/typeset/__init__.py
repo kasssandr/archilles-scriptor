@@ -368,6 +368,167 @@ def _aligned(model: dict, prof: dict, pages: dict[str, dict], width: float, heig
     return dict(model, blocks=blocks)
 
 
+# Where the original goes on with a long note at the foot of the next page,
+# the parallel text does so too, before any other step (``WIDEN_STEPS``):
+# the page keeps its height and its measure. Only there: a note is never
+# moved on for want of room where the original keeps it on its page. The
+# head of the note keeps at least so many words; a page whose note cannot
+# give enough, or whose next page would run over by it, takes the other steps.
+NOTE_KEEP = 12
+NOTE_TRIES = 4
+_HOLDS_RUNS = ("para", "quote", "item", "heading", "attribution")
+
+
+def _cut_words(runs: list[dict], keep: int) -> tuple[list[dict], list[dict]]:
+    """The runs of a note cut after its first ``keep`` words."""
+    head: list[dict] = []
+    for k, r in enumerate(runs):
+        if r["t"] != "text":
+            head.append(r)
+            continue
+        parts = re.split(r"(\s+)", r["s"])
+        words = sum(1 for p in parts if p and not p.isspace())
+        if words < keep:
+            head.append(r)
+            keep -= words
+            continue
+        at, seen = 0, 0
+        for p in parts:
+            at += len(p)
+            if p and not p.isspace():
+                seen += 1
+                if seen == keep:
+                    break
+        head.append(dict(r, s=r["s"][:at]))
+        rest = r["s"][at:].lstrip()
+        tail = ([dict(r, s=rest)] if rest else []) + runs[k + 1:]
+        return head, tail
+    return head, []
+
+
+def _note_words(runs: list[dict]) -> int:
+    return sum(len(r["s"].split()) for r in runs if r["t"] == "text")
+
+
+def _last_notes(model: dict) -> dict[str, tuple[int, int | None]]:
+    """For every page of the original, as its label: the last footnote
+    anchored on it, and the block on the next page that can take the rest of
+    that note (None where there is none)."""
+    out: dict[str, tuple[int, int | None]] = {}
+    label, last = None, None
+    waiting: str | None = None
+    for i, b in enumerate(model["blocks"]):
+        if b["t"] == "page":
+            if label is not None and last is not None and label not in out:
+                out[label] = (last, None)
+                waiting = label
+            else:
+                waiting = None
+            label, last = b["label"], None
+            continue
+        if waiting is not None and b["t"] in _HOLDS_RUNS and b.get("runs"):
+            out[waiting] = (out[waiting][0], i)
+            waiting = None
+        for r in b.get("runs", []):
+            if r["t"] == "note":
+                n = model["notes"].get(str(r["id"]))
+                if n is not None and not n.get("end"):
+                    last = r["id"]
+    return out
+
+
+def _split_notes(model: dict, splits: dict[str, int]) -> dict:
+    """The model with the last note of every page in ``splits`` cut, so many
+    of its words gone on to the foot of the next page: a note without a
+    number there, at the head of the next page's notes."""
+    if not splits:
+        return model
+    found = _last_notes(model)
+    notes = dict(model["notes"])
+    blocks = list(model["blocks"])
+    for label, moved in splits.items():
+        if moved <= 0 or label not in found or found[label][1] is None:
+            continue
+        nid, at = found[label]
+        n = notes[str(nid)]
+        head, tail = _cut_words(n["runs"], max(NOTE_KEEP, _note_words(n["runs"]) - moved))
+        if not tail:
+            continue
+        notes[str(nid)] = dict(n, runs=head)
+        b = blocks[at]
+        blocks[at] = dict(b, runs=[{"t": "notecont", "runs": tail}] + list(b["runs"]))
+    return dict(model, notes=notes, blocks=blocks)
+
+
+# A block of lines higher up a page counts as notes where its lines are
+# smaller than this share of the volume's line of text.
+NOTE_LINE = 0.9
+
+
+def _notes_at_foot(f, pages: dict[str, dict]) -> bool:
+    """Has the original's page notes at its foot: found there, or a block of
+    lines higher up smaller than the volume's line of text (``Frame.high``)."""
+    if f.notes is not None:
+        return True
+    if f.high is None or not f.high_line:
+        return False
+    lines = sorted(p["frame"].line for p in pages.values() if p["frame"].line)
+    return bool(lines) and f.high_line < NOTE_LINE * lines[len(lines) // 2]
+
+
+def _continue_notes(model: dict, pages: dict, prof: dict, s: float, least: float,
+                    back: list[str], splits: dict[str, int], attempt, aligned: dict,
+                    chosen: tuple) -> tuple:
+    """Let the last note of each page in ``back`` go on at the foot of the next
+    page, as many words as its page runs over by (``splits``, which
+    ``attempt`` sets); undone where the page still runs over or the next one
+    comes to. Returns the model set last and its setting."""
+    found = _last_notes(model)
+    order = [m["label"] for m in chosen[2]]
+    nxt = dict(zip(order, order[1:]))
+    note = prof["note"] * s / prof["size"]
+    trying = set()
+    for _ in range(NOTE_TRIES):
+        heights = _heights(chosen[1])
+        first = {m["label"]: m["page"] for m in chosen[2]}
+        grow = []
+        for lb in back:
+            if lb not in chosen[5] or lb not in found or found[lb][1] is None or lb not in first:
+                continue
+            words = _note_words(model["notes"][str(found[lb][0])]["runs"])
+            f = pages[lb]["frame"]
+            # So many lines of notes too many, and a line more; so many
+            # words to a line of the measure, at about half an em a
+            # character and six characters a word.
+            lines = (heights[first[lb] - 1] - least) / (note * 1.3) + 1
+            per_line = (f.right - f.left) * prof["width"] * 72 / 25.4 / (note * 0.45) / 6.2
+            want = splits.get(lb, 0) + max(3, round(lines * per_line))
+            if want > words - NOTE_KEEP:
+                # More than the note can give: the page runs on.
+                splits.pop(lb, None)
+                continue
+            splits[lb] = want
+            grow.append(lb)
+        trying |= set(grow)
+        if not grow:
+            break
+        before = set(chosen[5])
+        aligned, chosen = attempt()
+        worse = [lb for lb in trying if nxt.get(lb) in chosen[5] and nxt.get(lb) not in before]
+        for lb in worse:
+            splits.pop(lb, None)
+            found.pop(lb, None)
+        trying -= set(worse)
+        if worse:
+            aligned, chosen = attempt()
+    undone = [lb for lb in splits if lb in chosen[5]]
+    for lb in undone:
+        splits.pop(lb)
+    if undone:
+        aligned, chosen = attempt()
+    return aligned, chosen
+
+
 def _page_ends(model: dict) -> None:
     """Mark the part of a paragraph that ends a page, its sentence going on
     on the next: a setter fills its last line out to the right edge rather
@@ -756,13 +917,28 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
 
         lift: dict[str, float] = {}
 
+        splits: dict[str, int] = {}
+
         def attempt() -> tuple:
-            aligned = _aligned(model, prof, pages, prof["width"], height, widen, lift)
+            aligned = _aligned(_split_notes(model, splits), prof, pages, prof["width"], height, widen, lift)
             pdf, pmarks, total = _compile(aligned, prof, s)
             labels, over = _overflow(pdf, pmarks, total, prof, least)
             return aligned, (s, pdf, pmarks, total, labels, over)
 
         aligned, chosen = attempt()
+        if least is not None:
+            # Where the original itself goes on with a note on the next page
+            # -- notes stand at its foot, and none is anchored there -- the
+            # translation does so first, before any other step.
+            noted = _last_notes(model)
+            order = [m["label"] for m in chosen[2]]
+            nxt = dict(zip(order, order[1:]))
+            goes_on = [lb for lb in chosen[5] if lb in pages and lb in noted
+                       and nxt.get(lb) in pages and nxt[lb] not in noted
+                       and _notes_at_foot(pages[nxt[lb]]["frame"], pages)]
+            if goes_on:
+                aligned, chosen = _continue_notes(model, pages, prof, s, least, goes_on, splits,
+                                                  attempt, aligned, chosen)
         most = _LEVELS
         for _ in range(most):
             grow = [lb for lb in chosen[5] if lb in pages and widen.get(lb, 0) < most]
@@ -868,6 +1044,9 @@ def typeset(master: str | Path, out: str | Path, profile: str = "page_for_page",
                 model, (pdf, pmarks, total) = moved, again
     if least is not None and pmarks:
         pdf, pmarks, total = _compile(*_padded(model, prof, pmarks, _heights(pdf), least), s)
+    if pmarks:
+        # The labels of the setting written, not of one tried before it.
+        labels = _labels(pmarks, total, prof["per_page"])[0]
 
     reader = pypdf.PdfReader(io.BytesIO(pdf))
     writer = pypdf.PdfWriter(clone_from=reader)

@@ -172,6 +172,10 @@
       }
       else if n.end { super(link(label("en-" + str(r.id)), n.printed)) }
       else { footnote(numbering: (..x) => n.printed, [#h(0.3em)#runs(n.runs)]) }
+    } else if r.t == "notecont" {
+      // The rest of the last note of the page before, at the head of this
+      // page's notes, without a number: as a book sets a long note.
+      footnote(numbering: (..x) => "", runs(r.runs))
     } else if r.t == "page" and prof.marks == "margin" {
       // A flowing setting marks where a page of the original begins: a stroke at the
       // place, the page number in the outer margin beside the line, as an
