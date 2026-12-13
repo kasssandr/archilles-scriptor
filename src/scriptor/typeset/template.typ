@@ -289,10 +289,17 @@
 // are gone, a blank page is set only where a side asks for it.
 #if front-pages.len() > 0 {
   set page(height: prof.least * 1pt) if prof.at("least", default: none) != none
+  // A title image stands first, before the source's own front matter, on a
+  // page of its own; the source's title page with its imprint holds this
+  // setting's note.
+  let opening = doc.blocks.find(b => b.t == "titleimage")
+  if opening != none and opening.at("file", default: none) != none {
+    align(center + horizon, picture(opening + (alone: true)))
+  }
   for (i, p) in front-pages.enumerate() {
-    if p.side == "recto" { recto(weak: i == 0) }
+    if p.side == "recto" { recto(weak: i == 0 and opening == none) }
     else if p.side == "verso" { verso() }
-    else if i > 0 { pagebreak() }
+    else if i > 0 or opening != none { pagebreak() }
     if p.kind == "title" {
       align(center + horizon, front-content(p.blocks))
       let next = front-pages.at(i + 1, default: none)
@@ -366,7 +373,10 @@
       }
     }
     if b.t in ("para", "quote", "item", "table", "endnote", "toc") and not (b.t == "para" and opens) { opens = false }
-    let out = if b.t == "titleimage" {
+    let out = if b.t == "titleimage" and front-pages.len() > 0 {
+      // Set already, in front of the source's front matter.
+      none
+    } else if b.t == "titleimage" {
       // The first page, as the source's; its verso is the next page of the
       // source, with this setting's note at its foot -- or, where more front
       // matter follows or the next page is a recto, a page of the note

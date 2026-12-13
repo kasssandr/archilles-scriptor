@@ -461,15 +461,20 @@ def _compile(model: dict, prof: dict, size: float,
         shutil.copyfile(TEMPLATE, tmp / "main.typ")
         # Typst reads files only below its root: the images go there, under
         # names of their own.
-        blocks = []
-        for k, b in enumerate(model["blocks"]):
+        def placed(b: dict, name: str) -> dict:
             if b["t"] in ("image", "titleimage") and b.get("path"):
                 (tmp / "img").mkdir(exist_ok=True)
-                name = f"img/{k}{Path(b['path']).suffix.lower()}"
+                name = f"img/{name}{Path(b['path']).suffix.lower()}"
                 shutil.copyfile(b["path"], tmp / name)
-                b = dict(b, file=name)
-            blocks.append(b)
-        model = dict(model, blocks=blocks)
+                return dict(b, file=name)
+            return b
+
+        blocks = [placed(b, str(k)) for k, b in enumerate(model["blocks"])]
+        # The images on the source's own pages of front matter (a map, a
+        # frontispiece) go there too.
+        front_pages = [dict(p, blocks=[placed(b, f"fm{i}-{k}") for k, b in enumerate(p["blocks"])])
+                       for i, p in enumerate(model.get("front_pages") or [])]
+        model = dict(model, blocks=blocks, front_pages=front_pages)
         (tmp / "doc.json").write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
         compiler = typst.Compiler(str(tmp / "main.typ"), root=str(tmp), font_paths=[str(FONT_DIR)])
         pdf = compiler.compile()
