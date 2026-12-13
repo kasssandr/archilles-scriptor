@@ -241,6 +241,10 @@ class _Writer:
                 if b.get("verse") and b.get("gap") == "stanza":
                     cls = ' class="stanza"'
                 quote.append(f"<p{cls}>{self.runs(b['runs'])}</p>")
+            elif t == "section":
+                mark = self.model["meta"].get("section_mark", "*  *  *") if self.model["meta"].get("section_break") != "blank" else "\u00a0"
+                self.emit(f'<p class="section-break" style="text-align:center;text-indent:0;margin:1em 0">{html.escape(mark)}</p>')
+                first_para = True
             elif t == "attribution":
                 quote.append(f'<p class="attribution">{self.runs(b["runs"])}</p>')
             elif t == "item":

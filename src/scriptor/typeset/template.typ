@@ -342,7 +342,9 @@
   // their own whose margins are the type area, so that the pages it runs
   // on to have them too; and a paragraph after a paragraph is indented as
   // it is elsewhere.
-  let framed = ("para", "quote", "heading", "item", "attribution", "table", "endnote", "image", "dedication")
+  let framed = ("para", "quote", "heading", "item", "attribution", "table", "endnote", "image", "dedication", "section")
+  // After a section break the next paragraph opens without an indent.
+  let after-break = false
   let area = none
   let area-frame = none
   let in-frame = false
@@ -391,6 +393,20 @@
       if flow or b.at("own_verso", default: false) { recto() }
     } else if b.t == "image" {
       if b.at("file", default: none) != none { picture(b) }
+    } else if b.t == "section" {
+      // A section break: a blank line, or the original's mark between
+      // blank lines. A blank that falls at the head of a page would not
+      // show: there the mark stands.
+      after-break = true
+      let blank = doc.meta.at("section_break", default: "asterisks") == "blank"
+      let mark = align(center, text(hyphenate: false, doc.meta.at("section_mark", default: "*  *  *")))
+      let top = if frame != none { frame.t * 1mm } else { prof.top * 1mm }
+      if blank {
+        context {
+          if here().position().y <= top + 1pt { block(above: 0.6em, below: 0.6em, mark) }
+          else { v(1em + prof.leading * 1em, weak: true) }
+        }
+      } else { block(above: 0.9em, below: 0.9em, mark) }
     } else if b.t == "body" {
       started = true
       if (prof.title_page and not title-image) or b.front { recto(weak: true) }
@@ -440,7 +456,9 @@
       // first line out at the left, the rest hanging. After the block that
       // brings a paragraph level, the indent a paragraph after a paragraph
       // has, all the same.
-      let indent = if entry or cont or first { 0pt }
+      let broke = after-break and not cont
+      after-break = false
+      let indent = if entry or cont or first or broke { 0pt }
         else if rise != none and prev == "para" { (amount: prof.indent * 1em, all: true) }
         else { prof.indent * 1em }
       let hang = if entry { 1.5em } else { 0pt }

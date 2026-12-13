@@ -267,6 +267,11 @@ class _Writer:
                        if b.get("verse") and b.get("gap") == "stanza" else "")
                 self.para(self.runs(b["runs"]), style, gap)
                 first = True
+            elif t == "section":
+                blank = self.model["meta"].get("section_break") == "blank"
+                self.para(self.runs([{"t": "text", "s": "" if blank else self.model["meta"].get("section_mark", "*  *  *")}]),
+                          None, '<w:jc w:val="center"/>')
+                first = True
             elif t == "attribution":
                 self.para(self.runs(b["runs"]), "QuoteAttribution")
                 first = True
