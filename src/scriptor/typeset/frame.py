@@ -40,6 +40,14 @@ class Frame:
     starts: list[float] = field(default_factory=list)   # where paragraphs begin (tops)
     kinds: list[str] = field(default_factory=list)      # "para" or "display", for each start
     notes: float | None = None   # the top of the notes at its foot, where it has notes
+    line: float = 0.0            # the height of a line of its text, a fraction of the height
+    # A block of smaller lines below a wide gap higher up the page than notes
+    # are looked for: the rest of a long note from the page before, as a rule
+    # -- its top and the height of its lines, fractions of the height. Not
+    # taken for notes here: a head above the text looks the same on its page;
+    # the volume's line tells the two apart (``typeset``).
+    high: float | None = None
+    high_line: float | None = None
 
     def public(self) -> dict:
         return {"left": round(self.left, 4), "right": round(self.right, 4),
@@ -149,6 +157,19 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
             body = lines[:i + 1]
             notes = lines[i + 1]["top"] / h
             break
+    high = high_line = None
+    if notes is None:
+        for i in range(len(gaps) - 1, 0, -1):
+            top = lines[i + 1]["top"]
+            if top >= 0.45 * h:
+                continue
+            if top < 0.2 * h:
+                break
+            small = _median([ln["bottom"] - ln["top"] for ln in lines[i + 1:]])
+            ref = _median([ln["bottom"] - ln["top"] for ln in lines[:i + 1]])
+            if gaps[i] > gap + 0.6 * ref and small < 0.85 * ref:
+                high, high_line = top / h, small / h
+                break
     if len(body) < 2:
         return None
     # Most lines begin at the left edge; verse and quotations stand in from it.
@@ -205,4 +226,6 @@ def read(pdf: str | Path, pos: int) -> Frame | None:
         if begins:
             starts.append(ln["top"]); kinds.append(kind)
     return Frame(left=left / w, right=right / w, top=body[0]["top"] / h,
-                 starts=[s / h for s in starts], kinds=kinds, notes=notes)
+                 starts=[s / h for s in starts], kinds=kinds, notes=notes,
+                 line=_median([ln["bottom"] - ln["top"] for ln in body]) / h,
+                 high=high, high_line=high_line)

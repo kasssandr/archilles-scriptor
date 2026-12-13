@@ -390,6 +390,9 @@ def _assemble_footnotes(
     return footnotes, leading
 
 
+# A dash between blanks at the head of a page's first line: it goes with the
+# words before it, in front of the page marker.
+_LEAD_DASH = re.compile(r"([–—])(?:\s+|$)")
 _NOTE_ENDS = re.compile(r"[.!?][\"'“”»«)\]]*$")
 
 
@@ -1228,13 +1231,24 @@ def reconstruct_body(
             # hands the first line of the new page to the page before it.
             head, _, rest = seg.partition(" ")
             cur_chunks.append(head)           # no space, completes the word
+            # A dash between blanks goes with the words before it: no page
+            # opens with one.
+            dash = _LEAD_DASH.match(rest)
+            if dash:
+                cur_chunks.append(" " + dash.group(1))
+                rest = rest[dash.end():]
             flush_page_marker()
             if rest:
                 cur_chunks.append(" " + rest)
         else:
             if cur_chunks:
+                dash = _LEAD_DASH.match(seg) if pending_page_marker else None
+                if dash:
+                    cur_chunks.append(" " + dash.group(1))
+                    seg = seg[dash.end():]
                 flush_page_marker()
-                cur_chunks.append(" ")
+                if seg:
+                    cur_chunks.append(" ")
             else:
                 place_marker_block()
             cur_chunks.append(seg)

@@ -282,6 +282,7 @@ def _paragraph(inline: _Inline, lines: list[str], keep_lines: bool) -> list[dict
             hard = keep_lines or re.search(r"(?:  |\\)$", lines[i - 1].rstrip("\r\n"))
             runs.append({"t": "br"} if hard else {"t": "text", "s": " "})
         runs.extend(inline.runs(re.sub(r"\\$", "", line.strip())))
+    _pull_before_pages(runs)
     blocks: list[dict] = []
     current: list[dict] = []
     cont = False
@@ -297,6 +298,32 @@ def _paragraph(inline: _Inline, lines: list[str], keep_lines: bool) -> list[dict
     if _has_text(current):
         blocks.append({"t": "para", "runs": _trim(current), "cont": cont})
     return blocks
+
+
+# What may not open a page: the punctuation that closes the word before a
+# page marker, glued to the marker ("supporters [p. 251]. Some"), and a dash
+# between blanks (" – "), which goes with the words before it.
+_CLOSING = re.compile(r"[.,;:!?…)\]»›“”’'\"]+")
+_DASH = re.compile(r"\s+[–—](?=\s|$)")
+
+
+def _pull_before_pages(runs: list[dict]) -> None:
+    """Move, in place, what may not open a page from behind each page marker
+    to the end of the text before it: a word broken over the leaf stands
+    whole on the page it began on, and so does what closes it."""
+    for i in range(1, len(runs) - 1):
+        page, nxt = runs[i], runs[i + 1]
+        if page["t"] != "page" or nxt["t"] != "text":
+            continue
+        prev = next((r for r in reversed(runs[:i]) if r["t"] != "page"), None)
+        if prev is None or prev["t"] != "text" or not prev["s"].strip():
+            continue
+        m = _CLOSING.match(nxt["s"]) or _DASH.match(nxt["s"])
+        if not m:
+            continue
+        moved = m.group(0)
+        prev["s"] = prev["s"].rstrip() + (" " + moved.strip() if moved[0].isspace() else moved) + " "
+        nxt["s"] = nxt["s"][m.end():].lstrip()
 
 
 def _has_text(runs: list[dict]) -> bool:

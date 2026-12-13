@@ -952,3 +952,25 @@ def test_the_title_page_of_a_parallel_text_running_on_keeps_the_original_s_heigh
     doc = pymupdf.open(str(out))
     heights = {round(page.rect.height) for page in doc}
     assert len(heights) == 1
+
+
+def test_punctuation_and_a_dash_behind_a_page_marker_go_before_it(tmp_path):
+    m = document_model(_master(tmp_path, "[p. 1]\n\nEin Satz über seine An"
+                               "hänger [p. 2]. Einige mehr, dann [p. 3] – ein Einschub.\n"))
+    paras = [b for b in _body(m) if b["t"] == "para"]
+    assert [_text(b["runs"]) for b in paras] == [
+        "Ein Satz über seine Anhänger.", "Einige mehr, dann –", "ein Einschub."]
+
+
+def test_the_rest_of_a_long_note_goes_on_at_the_foot_of_the_next_page(tmp_path):
+    from scriptor.typeset import _last_notes, _note_words, _split_notes
+
+    words = " ".join(f"w{i}" for i in range(40))
+    m = document_model(_master(tmp_path, "[p. 1]\n\nText mit Note [^1] hier.\n\n[p. 2]\n\n"
+                               f"Weiter.\n\n[^1]: {words}\n"))
+    found = _last_notes(m)
+    assert found["1"][0] == 1 and found["1"][1] is not None
+    cut = _split_notes(m, {"1": 10})
+    assert _note_words(cut["notes"]["1"]["runs"]) == 30
+    cont = cut["blocks"][found["1"][1]]["runs"][0]
+    assert cont["t"] == "notecont" and _text(cont["runs"]) == " ".join(f"w{i}" for i in range(30, 40))
