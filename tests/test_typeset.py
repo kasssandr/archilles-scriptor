@@ -373,6 +373,30 @@ def test_the_pdf_sets_the_front_pages_recto_and_verso(tmp_path):
     assert not any("[p." in p for p in pages)
 
 
+def test_a_title_image_comes_first_and_the_front_pages_keep_their_images(tmp_path):
+    """Goodman, Ruling Class: the title image stood behind the source's front
+    matter, and its maps were left out."""
+    pytest.importorskip("typst")
+    pypdf = pytest.importorskip("pypdf")
+    Image = pytest.importorskip("PIL.Image")
+    from scriptor.typeset import typeset
+
+    for name in ("titel.png", "karte.png"):
+        Image.new("RGB", (60, 90), "black").save(tmp_path / name)
+    body = ("![[titel.png]]\n\n" + BOOK_FRONT.replace(
+        "[p. v]\n\nFür N. N.\n\n", "[p. v]\n\nFür N. N.\n\n[p. vi]\n\n![[karte.png]]\n\nKarte 1.\n\n")
+        .replace("[p. vi]\n\n[region: main]", "[region: main]"))
+    out = tmp_path / "book.pdf"
+    typeset(_master(tmp_path, body, labels=["1"]), out, "page_for_page", size=10.5, flow=True)
+    reader = pypdf.PdfReader(str(out))
+    images = [len(p.images) for p in reader.pages]
+    texts = [p.extract_text() for p in reader.pages]
+    assert images[0] == 1 and not texts[0].strip()
+    assert "Klappentext" in texts[2]
+    karte = next(i for i, t in enumerate(texts) if "Karte 1." in t)
+    assert images[karte] == 1 and sum(images) == 2
+
+
 def test_epub_and_word_keep_the_front_pages(tmp_path):
     from scriptor.typeset.docx import write_docx
     from scriptor.typeset.epub import write_epub
