@@ -13,7 +13,10 @@ parents: ``A`` with running head and folio, ``B`` with the folio alone for a
 page that opens a chapter. The pages before the first heading (the title
 pages) have no parent; the front matter is counted in Roman numbers and the
 text from its first page with an Arabic number on in Arabic ones, from 1 on
-a right-hand page, as the flowing PDF counts them.
+a right-hand page, as the flowing PDF counts them. The pages of the original
+stand in the outer margin (``marks="margin"``), each in a frame anchored where
+its page begins, so that it moves with the text, or in the text in brackets
+(``inline``), as Word has them.
 
 It needs DesignCraft (ArtCraft), whose command line does the setting: found
 by ``DESIGNCRAFT_CLI``, on the ``PATH`` as ``designcraft-cli`` or where its
@@ -75,12 +78,14 @@ class IdmlReport:
     font: str = ""
     design: str = ""
     paper: str = ""
+    margin: int = 0         # the pages of the original in the margin (groups)
     notes: list[str] = field(default_factory=list)
 
     def text(self) -> str:
         return "\n".join([f"Written: {self.out}",
                           f"IDML: {self.pages} pages, {self.chapters} chapter openings, {self.design}, "
                           f"{self.font}, {self.paper}; the face in '{FONTS_FOLDER}' beside it"]
+                         + ([f"Pages of the original in the margin: {self.margin}"] if self.margin else [])
                          + [f"Note: {n}" for n in self.notes])
 
 
@@ -194,6 +199,12 @@ def template_commands(s: _Setting, lang: str) -> list[dict]:
             "para": {"align": "leftJustified", "firstLineIndent": 0.0, "hyphenate": True},
             "chars": {"fontFamily": s.family, "fontStyle": "Regular", "size": s.note,
                       "leading": _lead(s.note_line), "language": language}}},
+        # A page of the original in the outer margin (``marks="margin"``), as
+        # the flowing PDF sets it: towards the text, on either side.
+        _style("Margin page", based="[No Paragraph Style]",
+               para={"align": "towardsSpine", "firstLineIndent": 0.0, "hyphenate": False},
+               chars={"fontFamily": s.family, "fontStyle": "Regular", "size": round(0.72 * em, 2),
+                      "leading": _lead(round(0.9 * em, 2)), "fill": "[Black]", "fillTint": 0.65}),
         _style("Running head", para={"align": "center", "firstLineIndent": 0.0, "hyphenate": False},
                chars={"size": s.folio, "leading": _lead(round(1.2 * s.folio, 1)),
                       **({"capitalization": "smallCaps", "tracking": 60.0} if s.ornate else {})}),
@@ -277,10 +288,69 @@ def _heading_pages(pdf: Path, heads: list[str], size: float) -> list[int | None]
     return out
 
 
+def _mark_groups(marks: list[dict], texts: dict[int, bytes]) -> list[dict]:
+    """The page marks as the margin shows them: marks with nothing but space
+    between them (the pages of a part's title, a blank page) one group, its
+    label the first and the last ("26–29"). Offsets are bytes of UTF-8."""
+    groups: list[dict] = []
+    for m in sorted(marks, key=lambda m: (m["story"], m["start"])):
+        label = m["text"].strip().strip("[]")
+        g = groups[-1] if groups else None
+        if (g and g["story"] == m["story"]
+                and not texts[m["story"]][g["end"]:m["start"]].decode("utf-8", "ignore").strip()):
+            g["end"], g["last"] = m["end"], label
+        else:
+            groups.append({"story": m["story"], "start": m["start"], "end": m["end"], "first": label, "last": label})
+    for g in groups:
+        g["label"] = g["first"] if g["first"] == g["last"] else f"{g['first']}–{g['last']}"
+    return groups
+
+
+def _margin_marks(cli: Path, doc: Path, s: _Setting) -> int:
+    """The pages of the original moved from the text to the outer margin: a
+    stroke where the page begins, its number beside the line in a frame
+    anchored there, so it moves with the text. Returns how many."""
+    found = _run(cli, [{"command": "find.find", "params": {"find": "", "scope": "document",
+                                                           "findFormat": {"charStyle": "Original page"}}}],
+                 "--in", str(doc))["results"][0]
+    if not found:
+        return 0
+    stories = sorted({m["story"] for m in found})
+    got = _run(cli, [{"command": "story.get", "params": {"story": n}} for n in stories], "--in", str(doc))["results"]
+    texts = {n: r["text"].encode("utf-8") for n, r in zip(stories, got)}
+    groups = _mark_groups(found, texts)
+    width, gap = pt(12.0), pt(2.5)
+    cmds: list[dict] = []
+    for g in groups:
+        cmds += [{"command": "frame.create", "params": {"spread": 0, "rect": [0, 0, width, s.size],
+                                                         "content": "text", "caret": True}},
+                 {"command": "style.paragraph.apply", "params": {"name": "Margin page"}},
+                 {"command": "text.insert", "params": {"text": g["label"], "raw": True}}]
+    made = _run(cli, cmds, "--in", str(doc), "--save", str(doc))["results"]
+    ids = [r["id"] for r in made if isinstance(r, dict) and "id" in r and "story" in r]
+    if len(ids) != len(groups):
+        raise RuntimeError("DesignCraft: the frames for the margin were not all made")
+    cmds = []
+    # From the end back, so that each change leaves the offsets before it as they were.
+    for g, i in sorted(zip(groups, ids), key=lambda x: (x[0]["story"], -x[0]["start"])):
+        cmds += [{"command": "story.replaceRange", "params": {"story": g["story"], "start": g["start"],
+                                                             "end": g["end"], "text": "|"}},
+                 # Described for a left-hand page, mirrored on a right-hand one:
+                 # its top right corner a gap left of the type area, level with the line.
+                 {"command": "anchored.insert", "params": {
+                     "ids": [i], "story": g["story"], "pos": g["start"], "position": "custom",
+                     "spineRelative": True, "xRelative": "pageMargin", "refPoint": 0, "objectPoint": 2,
+                     "xOffset": -gap, "yRelative": "anchor", "yOffset": -round(0.72 * s.size, 2)}}]
+    _run(cli, cmds, "--in", str(doc), "--save", str(doc))
+    return len(groups)
+
+
 def write_idml(master: str | Path, out: str | Path, *, lang: str | None = None, note_style: str = "auto",
                enrichments: str = "notes", note_form: str = "auto", colophon_note: str = "",
-               design: str | None = None, font: str | None = None, paper: str = "octavo") -> IdmlReport:
+               design: str | None = None, font: str | None = None, paper: str = "octavo",
+               marks: str = "margin") -> IdmlReport:
     master, out = Path(master), Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     cli = find_cli()
     model = document_model(master, flow=True, note_style=note_style, lang=lang, enrichments=enrichments,
                            note_form=note_form, colophon_note=colophon_note)
@@ -322,10 +392,14 @@ def write_idml(master: str | Path, out: str | Path, *, lang: str | None = None, 
                 "styleConflicts": "useExisting"}},
             {"command": "find.find", "params": {"find": "", "scope": "document",
                                                 "findFormat": {"paraStyle": "Heading 1"}}},
-        ], "--in", str(template), "--save", str(placed), "--export", str(proof))
+        ], "--in", str(template), "--save", str(placed))
         if res["results"][1].get("overset"):
             report.notes.append("text left over at the end (overset)")
         heads = [h["text"] for h in res["results"][2]]
+        if marks == "margin":
+            report.margin = _margin_marks(cli, placed, s)
+        # Where the chapters stand is read from the setting as it now is.
+        _run(cli, [{"command": "prefs.set", "params": {}}], "--in", str(placed), "--export", str(proof))
         pages = _heading_pages(proof, heads, round((1.3 if s.ornate else 1.2) * s.size, 2))
         found = [k for k in pages if k is not None]
         if len(found) < len(heads):
@@ -367,10 +441,11 @@ def write_idml(master: str | Path, out: str | Path, *, lang: str | None = None, 
 
 def main(src: Path, out: Path | None, lang: str | None, note_style: str = "auto", enrichments: str = "notes",
          note_form: str = "auto", colophon_note: str = "", design: str | None = None,
-         font: str | None = None, paper: str = "octavo") -> int:
+         font: str | None = None, paper: str = "octavo", marks: str = "margin") -> int:
     out = out or Path.cwd() / f"{src.stem}.idml"
     if design is not None and design not in DESIGNS:
         raise ValueError(f"unknown design {design!r}")
     print(write_idml(src, out, lang=lang, note_style=note_style, enrichments=enrichments, note_form=note_form,
-                     colophon_note=colophon_note, design=design, font=font, paper=paper).text())
+                     colophon_note=colophon_note, design=design, font=font, paper=paper,
+                     marks=marks).text())
     return 0
