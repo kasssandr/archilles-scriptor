@@ -315,7 +315,7 @@ Everything else is highlighted in the document and listed in
 searchable snippet of the text, because Word will not show you a paragraph
 number. Running it twice changes nothing the second time.
 
-## Setting a master as PDF, EPUB or Word
+## Setting a master as PDF, EPUB, Word or InDesign
 
 ```bash
 scriptor typeset book.md                          # PDF, page for page
@@ -324,6 +324,7 @@ scriptor typeset essay.md --flow --paper a4 --design ornamented --font gentium
 scriptor typeset book.de.md --profile parallel --original book.pdf --overrun extra
 scriptor epub book.md                             # EPUB 3
 scriptor docx book.md                             # Word
+scriptor idml book.md --paper a5                  # InDesign (IDML), needs DesignCraft
 ```
 
 Every setting keeps what a scholar cites by: the printed page of the original
@@ -345,7 +346,14 @@ text runs on and the original's page numbers stand in the text or the margin.
 The EPUB flows too and knows the original's pages in its page list. The Word
 document is for further work: its notes are real footnotes, which Word counts
 itself where the original counts on, in a section of their own where the original
-begins again from 1; the original's pages are bookmarks.
+begins again from 1; the original's pages are bookmarks. The InDesign document
+(IDML) is for further work in a layout program: the Word document's text,
+placed by [DesignCraft](https://getartcraft.com/apps/designcraft) into a
+document with the flowing PDF's page, design and face. Its paragraph styles are
+named as Word's; parent A carries running head and folio, parent B the folio
+alone for a chapter's opening page; the front matter is counted in Roman
+numbers, the text from 1. The face goes beside it in `Document Fonts`, where
+InDesign and DesignCraft look for it. Images are placed by hand.
 
 A PDF has a design. `--design ornamented` sets it as a book is set: centred
 heads in spaced small capitals, a chapter's opening words in small capitals, a

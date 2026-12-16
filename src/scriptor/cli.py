@@ -251,7 +251,25 @@ def build_parser() -> argparse.ArgumentParser:
     dx.add_argument("--lang", default=None,
                     help="language of the text (default: what the text speaks)")
 
-    for parser in (ts, ep, dx):
+    ix = sub.add_parser(
+        "idml",
+        help="prepared Markdown -> InDesign document (IDML) for further work in a layout "
+             "program, set as the flowing PDF sets a book (needs DesignCraft)",
+    )
+    ix.add_argument("src", type=Path, help="prepared Markdown master or translation (e.g. book.md)")
+    ix.add_argument("--out", type=Path, default=None,
+                    help="output document (default: <src stem>.idml in the current directory); "
+                         "the face goes beside it in 'Document Fonts'")
+    ix.add_argument("--lang", default=None,
+                    help="language of the text (default: what the text speaks)")
+    ix.add_argument("--design", choices=("ornamented", "plain"), default=None,
+                    help="as for typeset (default: plain for an essay, ornamented for a book)")
+    ix.add_argument("--font", choices=("garamond", "libertinus", "noto", "gentium"), default=None,
+                    help="as for typeset; Libertinus is set in Garamond, as it has no font files here")
+    ix.add_argument("--paper", choices=("octavo", "a5", "a4", "letter"), default="octavo",
+                    help="the page, as for typeset --flow")
+
+    for parser in (ts, ep, dx, ix):
         parser.add_argument(
             "--colophon-note", type=Path, default=None,
             help="a text file whose words are added to the colophon behind the citation of "
@@ -476,6 +494,11 @@ def _dispatch(args, parser) -> int:
         from scriptor.typeset import docx
         return docx.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
                          args.note_form, _read_note(args.colophon_note))
+    elif args.cmd == "idml":
+        from scriptor.typeset import idml
+        return idml.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
+                         args.note_form, _read_note(args.colophon_note), design=args.design,
+                         font=args.font, paper=args.paper)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)
