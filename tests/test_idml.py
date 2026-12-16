@@ -34,6 +34,22 @@ def test_plain_sets_heads_flush_with_the_outer_edge():
     assert "grepStyles" not in first["params"]["para"]
 
 
+def test_marks_with_nothing_between_them_stand_in_the_margin_as_one():
+    text = "Kapitel [26]\n[27] [28]\n\nEs war [30] üblich".encode("utf-8")
+    def at(label):
+        i = text.index(label.encode())
+        return {"story": 8, "start": i, "end": i + len(label), "text": label}
+    groups = idml._mark_groups([at("[30]"), at("[26]"), at("[27]"), at("[28]")], {8: text})
+    assert [g["label"] for g in groups] == ["26–28", "30"]
+    assert (groups[0]["start"], groups[0]["end"]) == (at("[26]")["start"], at("[28]")["end"])
+
+
+def test_the_margin_number_has_a_style_of_its_own():
+    cmds = idml.template_commands(idml._setting("octavo", "garamond", "ornamented"), "de")
+    m = next(c for c in cmds if c["command"] == "style.paragraph.create" and c["params"]["name"] == "Margin page")
+    assert m["params"]["para"]["align"] == "towardsSpine"
+
+
 def _cli():
     try:
         return idml.find_cli()
@@ -55,3 +71,4 @@ def test_writes_an_idml_with_its_face_beside_it(tmp_path):
     assert out.is_file() and zipfile.is_zipfile(out)
     assert (out.parent / idml.FONTS_FOLDER / "EBGaramond-Regular.ttf").is_file()
     assert report.chapters == 2 and report.pages >= 2
+    assert report.margin == 2

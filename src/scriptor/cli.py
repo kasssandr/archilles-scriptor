@@ -268,6 +268,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="as for typeset; Libertinus is set in Garamond, as it has no font files here")
     ix.add_argument("--paper", choices=("octavo", "a5", "a4", "letter"), default="octavo",
                     help="the page, as for typeset --flow")
+    ix.add_argument("--marks", choices=("margin", "inline"), default="margin",
+                    help="where the original's page numbers stand: in the outer margin, anchored "
+                         "to the place in the text so that they move with it, or in the text "
+                         "in brackets")
 
     for parser in (ts, ep, dx, ix):
         parser.add_argument(
@@ -498,7 +502,7 @@ def _dispatch(args, parser) -> int:
         from scriptor.typeset import idml
         return idml.main(args.src, args.out, args.lang, args.note_style, args.enrichments,
                          args.note_form, _read_note(args.colophon_note), design=args.design,
-                         font=args.font, paper=args.paper)
+                         font=args.font, paper=args.paper, marks=args.marks)
     elif args.cmd == "learn":
         prof = pipeline.learn(args.src, args.out)
         print(f"Written: {args.out}", file=sys.stderr)

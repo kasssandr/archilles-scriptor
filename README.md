@@ -352,7 +352,9 @@ placed by [DesignCraft](https://getartcraft.com/apps/designcraft) into a
 document with the flowing PDF's page, design and face. Its paragraph styles are
 named as Word's; parent A carries running head and folio, parent B the folio
 alone for a chapter's opening page; the front matter is counted in Roman
-numbers, the text from 1. The face goes beside it in `Document Fonts`, where
+numbers, the text from 1. The pages of the original stand in the outer margin,
+each in a frame anchored where its page begins, so that it moves with the text
+(`--marks inline` keeps them in the text). The face goes beside it in `Document Fonts`, where
 InDesign and DesignCraft look for it. Images are placed by hand.
 
 A PDF has a design. `--design ornamented` sets it as a book is set: centred
